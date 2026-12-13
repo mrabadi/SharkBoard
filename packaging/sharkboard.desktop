@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=SharkBoard
+Comment=Sketch, take notes, and share a whiteboard
+Exec=sharkboard %f
+Icon=sharkboard
+Terminal=false
+Categories=Graphics;2DGraphics;
+MimeType=application/vnd.sharkboard+json;
+StartupWMClass=sharkboard

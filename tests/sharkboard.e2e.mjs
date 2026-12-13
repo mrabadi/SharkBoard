@@ -1,0 +1,248 @@
+import assert from 'node:assert/strict';
+import {mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {after, before, test} from 'node:test';
+import {_electron as electron} from 'playwright';
+
+const project = fileURLToPath(new URL('..', import.meta.url));
+let app;
+let page;
+let profile;
+const errors = [];
+
+before(async () => {
+  profile = await mkdtemp(join(tmpdir(), 'sharkboard-e2e-'));
+  app = await electron.launch({
+    executablePath: process.env.SHARKBOARD_ELECTRON_PATH || undefined,
+    args: [project, `--user-data-dir=${profile}`],
+    env: {...process.env, ELECTRON_DISABLE_SECURITY_WARNINGS: 'true'},
+  });
+  page = await app.firstWindow();
+  page.on('pageerror', error => errors.push(error.message));
+  await page.waitForFunction(() => document.title === 'Untitled · SharkBoard', undefined, {timeout: 4000});
+  await app.evaluate(async ({BrowserWindow}) => {
+    const window = BrowserWindow.getAllWindows()[0];
+    if (!window.isVisible()) await new Promise(resolve => window.once('show', resolve));
+  });
+});
+
+after(async () => {
+  if (app) await app.evaluate(({app}) => app.exit(0)).catch(() => {});
+  if (app) await app.close().catch(() => {});
+  if (profile) await rm(profile, {recursive: true, force: true});
+});
+
+async function draw(x = 180, y = 160) {
+  const box = await page.locator('#board').boundingBox();
+  await page.mouse.move(box.x + x, box.y + y);
+  await page.mouse.down();
+  await page.mouse.move(box.x + x + 120, box.y + y + 60, {steps: 10});
+  await page.mouse.up();
+}
+
+async function stubDialogs(files = {}) {
+  await app.evaluate(({dialog}, {board, pdf, open, decision = 1}) => {
+    dialog.showSaveDialog = async (_window, {title}) => {
+      const filePath = title === 'Export PDF' ? pdf : board;
+      return {canceled: !filePath, filePath};
+    };
+    dialog.showOpenDialog = async () => ({canceled: !open, filePaths: open ? [open] : []});
+    dialog.showMessageBox = async () => ({response: decision});
+  }, files);
+}
+
+async function fileMenu(action) {
+  await page.locator('#file-toggle').click();
+  await page.locator(`#file-menu [data-action="${action}"]`).click();
+}
+
+test('starts on blank continuous paper and accepts ink with tablet-style undo and redo', async () => {
+  assert.equal(await page.locator('#paper').inputValue(), 'blank');
+  assert.equal(await page.locator('#mode').inputValue(), 'continuous');
+  assert.equal(await page.locator('#undo').isDisabled(), true);
+  await page.locator('#board').hover({position: {x: 180, y: 160}});
+  await draw();
+  await page.waitForFunction(() => !document.querySelector('#undo').disabled, undefined, {timeout: 3000});
+  assert.equal(await page.locator('#undo').isEnabled(), true);
+  await page.keyboard.press('Control+Alt+1');
+  assert.equal(await page.locator('#undo').isDisabled(), true);
+  await page.keyboard.press('Control+Alt+2');
+  assert.equal(await page.locator('#undo').isEnabled(), true);
+  assert.equal(await page.locator('#redo').isDisabled(), true);
+  assert.deepEqual(errors, []);
+});
+
+test('saves from a focused paper control, exports PDF, and reopens recent boards', async () => {
+  const path = join(profile, 'Workshop.sharkboard');
+  const pdf = join(profile, 'Workshop.pdf');
+  await stubDialogs({board: path, pdf, open: path});
+  await fileMenu('new');
+  await page.waitForFunction(() => document.querySelector('#undo').disabled);
+  await draw();
+  await page.locator('#paper').selectOption('dots');
+  await page.locator('#paper').focus();
+  await page.keyboard.press('Control+s');
+  await page.waitForFunction(() => document.querySelector('#document-name').textContent === 'Workshop', undefined, {timeout: 3500});
+  assert.equal(await page.locator('#dirty-indicator').isHidden(), true);
+  const saved = JSON.parse(await readFile(path, 'utf8'));
+  assert.equal(saved.paper, 'dots');
+  assert.equal(saved.marks[0].tool, 'pen');
+
+  await page.locator('.export-button').click();
+  await page.waitForFunction(() => document.querySelector('#status').textContent === 'PDF exported');
+  assert.match(await readFile(pdf, 'latin1'), /^%PDF-1\./);
+
+  await fileMenu('new');
+  await page.waitForFunction(() => document.querySelector('#paper').value === 'blank');
+  await fileMenu('open-recent');
+  await page.locator('#recent-list').getByRole('button', {name: 'Workshop.sharkboard'}).click();
+  await page.waitForFunction(() => document.querySelector('#paper').value === 'dots');
+  assert.equal(await page.locator('#undo').isDisabled(), true);
+
+  await fileMenu('new');
+  await page.waitForFunction(() => document.querySelector('#paper').value === 'blank');
+  await fileMenu('open');
+  await page.waitForFunction(() => document.querySelector('#paper').value === 'dots');
+  await draw(500, 300);
+  await stubDialogs({decision: 2});
+  await fileMenu('new');
+  assert.equal(await page.locator('#document-name').textContent(), 'Workshop');
+  assert.equal(await page.locator('#dirty-indicator').isVisible(), true);
+  assert.deepEqual(errors, []);
+});
+
+test('opens a board passed by the file manager', async () => {
+  const path = join(profile, 'From files.sharkboard');
+  await writeFile(path, JSON.stringify({format: 'sharkboard', version: 1, paper: 'lines', mode: 'fixed', marks: []}));
+  const freshProfile = await mkdtemp(join(tmpdir(), 'sharkboard-file-launch-'));
+  const launched = await electron.launch({
+    executablePath: process.env.SHARKBOARD_ELECTRON_PATH || undefined,
+    args: [project, path, `--user-data-dir=${freshProfile}`],
+  });
+  try {
+    const window = await launched.firstWindow();
+    await window.waitForFunction(() => document.querySelector('#document-name').textContent === 'From files', undefined, {timeout: 4000});
+    assert.equal(await window.locator('#paper').inputValue(), 'lines');
+    assert.equal(await window.locator('#mode').inputValue(), 'fixed');
+  } finally {
+    await launched.close();
+    await rm(freshProfile, {recursive: true, force: true});
+  }
+});
+
+test('pen events keep pressure, remap a side button, and draw colored shapes', async () => {
+  const path = join(profile, 'Pen session.sharkboard');
+  await stubDialogs({board: path});
+  await fileMenu('new');
+  await page.waitForFunction(() => document.querySelector('#document-name').textContent === 'Untitled');
+  const cdp = await page.context().newCDPSession(page);
+  const box = await page.locator('#board').boundingBox();
+  async function pen(type, a, b, button, buttons, force = 0) {
+    await cdp.send('Input.dispatchMouseEvent', {
+      type, x: box.x + a, y: box.y + b, pointerType: 'pen', button, buttons, force, clickCount: 1,
+    });
+  }
+  try {
+    await page.locator('#settings-toggle').click();
+    assert.equal(await page.locator('#smoothing-value').textContent(), 'Off');
+    await page.locator('#pen-only').check();
+    await page.locator('#settings-close').click();
+    await draw();
+    assert.equal(await page.locator('#undo').isDisabled(), true);
+
+    await pen('mousePressed', 200, 160, 'right', 2);
+    assert.equal(await page.locator('#board').getAttribute('data-grabbing'), 'true');
+    await pen('mouseMoved', 245, 180, 'none', 2);
+    await pen('mouseReleased', 245, 180, 'right', 0);
+    assert.equal(await page.locator('#undo').isDisabled(), true);
+    await page.locator('#reset-view').click();
+
+    await pen('mousePressed', 200, 170, 'left', 1, 0.2);
+    await pen('mouseMoved', 240, 175, 'none', 1, 0.9);
+    await pen('mouseReleased', 255, 180, 'left', 0);
+    assert.equal(await page.locator('#undo').isEnabled(), true);
+
+    await page.locator('#settings-toggle').click();
+    await page.locator('[data-stylus-button="2"] select').selectOption('undo');
+    await page.locator('[data-tablet-key="2"] .binding-trigger').click();
+    await page.keyboard.press('F8');
+    await page.locator('#settings-close').click();
+    await pen('mousePressed', 200, 170, 'right', 2);
+    await pen('mouseReleased', 200, 170, 'right', 0);
+    assert.equal(await page.locator('#undo').isDisabled(), true);
+    await page.keyboard.press('F8');
+    assert.equal(await page.locator('#undo').isEnabled(), true);
+
+    const blue = await page.locator('[data-color="#365fbc"]').boundingBox();
+    await pen('mousePressed', blue.x + blue.width / 2 - box.x, blue.y + blue.height / 2 - box.y, 'middle', 4);
+    await pen('mouseReleased', blue.x + blue.width / 2 - box.x, blue.y + blue.height / 2 - box.y, 'middle', 0);
+    assert.equal(await page.locator('[data-color="#365fbc"]').getAttribute('aria-pressed'), 'true');
+    await page.getByRole('button', {name: 'Rectangle', exact: true}).click();
+    await pen('mousePressed', 280, 140, 'left', 1, 0.4);
+    await pen('mouseMoved', 360, 230, 'none', 1, 0.9);
+    await pen('mouseReleased', 360, 230, 'left', 0);
+    await fileMenu('save-as');
+    await page.waitForFunction(() => document.querySelector('#document-name').textContent === 'Pen session');
+    const saved = JSON.parse(await readFile(path, 'utf8'));
+    assert.deepEqual(saved.marks.map(mark => mark.tool), ['pen', 'rectangle']);
+    assert.equal(saved.marks[1].color, '#365fbc');
+    assert.ok(saved.marks[0].points.some(point => point.pressure > 0.8));
+    assert.ok(saved.marks[0].points.some(point => point.pressure < 0.3));
+
+    await page.getByRole('button', {name: 'Eraser', exact: true}).click();
+    assert.equal(await page.locator('#size-slider').inputValue(), '24');
+    await page.locator('#size-increase').click();
+    assert.equal(await page.locator('#size-slider').inputValue(), '28');
+    await pen('mousePressed', 240, 175, 'left', 1, 0.5);
+    await pen('mouseReleased', 240, 175, 'left', 0);
+    await page.keyboard.press('Control+s');
+    await page.waitForFunction(() => document.querySelector('#dirty-indicator').hidden);
+    assert.deepEqual(JSON.parse(await readFile(path, 'utf8')).marks.map(mark => mark.tool), ['rectangle']);
+
+    await page.locator('#focus-toggle').click();
+    assert.equal(await page.locator('.tools-panel').isHidden(), true);
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('.tools-panel').isVisible(), true);
+    assert.deepEqual(errors, []);
+  } finally {
+    await cdp.detach();
+  }
+});
+
+test('opens visible ink even when a continuous board starts far from the origin', async () => {
+  const path = join(profile, 'Far down.sharkboard');
+  await writeFile(path, JSON.stringify({
+    format: 'sharkboard', version: 1, paper: 'blank', mode: 'continuous',
+    marks: [{tool: 'line', color: '#365fbc', size: 12, points: [{x: 100, y: 8000}, {x: 400, y: 8150}]}],
+  }));
+  await stubDialogs({open: path});
+  await fileMenu('open');
+  await page.waitForFunction(() => document.querySelector('#document-name').textContent === 'Far down');
+  assert.equal(await page.locator('#board').evaluate(async canvas => {
+    await new Promise(resolve => requestAnimationFrame(resolve));
+    const data = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+    for (let offset = 0; offset < data.length; offset += 4) {
+      if (data[offset] === 54 && data[offset + 1] === 95 && data[offset + 2] === 188) return true;
+    }
+    return false;
+  }), true);
+});
+
+test('canceling the native close prompt keeps unsaved changes in the window', async () => {
+  await page.locator('#paper').selectOption('grid');
+  assert.equal(await page.locator('#dirty-indicator').isVisible(), true);
+  await app.evaluate(({dialog, BrowserWindow}) => {
+    globalThis.sharkboardClosePrompts = 0;
+    dialog.showMessageBox = async () => {
+      globalThis.sharkboardClosePrompts++;
+      return {response: 2};
+    };
+    BrowserWindow.getAllWindows()[0].close();
+  });
+  await page.waitForFunction(() => document.querySelector('#dirty-indicator').hidden === false);
+  const prompts = await app.evaluate(() => globalThis.sharkboardClosePrompts);
+  assert.equal(prompts, 1);
+  assert.equal(await page.locator('#paper').inputValue(), 'grid');
+});

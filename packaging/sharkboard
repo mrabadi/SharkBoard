@@ -1,0 +1,5 @@
+#!/bin/sh
+set -eu
+
+bundle=$(dirname "$(readlink -f -- "$0")")
+exec "$bundle/sharkboard-bin" "$@"
