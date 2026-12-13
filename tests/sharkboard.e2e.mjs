@@ -61,7 +61,10 @@ async function fileMenu(action) {
 test('starts on blank continuous paper and accepts ink with tablet-style undo and redo', async () => {
   assert.equal(await page.locator('#paper').inputValue(), 'blank');
   assert.equal(await page.locator('#mode').inputValue(), 'continuous');
-  assert.deepEqual(await page.locator('#size-slider').evaluate(slider => [slider.min, slider.max, slider.value]), ['1', '10', '3']);
+  assert.deepEqual(await page.locator('#size-slider').evaluate(slider => [slider.min, slider.max, slider.value]), ['1', '10', '2']);
+  await page.locator('button[data-tool="line"]').click();
+  assert.equal(await page.locator('#size-slider').inputValue(), '2');
+  await page.locator('button[data-tool="pen"]').click();
   assert.equal(await page.locator('#undo').isDisabled(), true);
   await page.locator('#board').hover({position: {x: 180, y: 160}});
   await draw();
@@ -75,7 +78,7 @@ test('starts on blank continuous paper and accepts ink with tablet-style undo an
   assert.deepEqual(errors, []);
 });
 
-test('saves from a focused paper control, exports PDF, and reopens recent boards', async () => {
+test('saves from a focused paper control and the toolbar, exports PDF, and reopens recent boards', async () => {
   const path = join(profile, 'Workshop.sharkboard');
   const pdf = join(profile, 'Workshop.pdf');
   await stubDialogs({board: path, pdf, open: path});
@@ -90,6 +93,13 @@ test('saves from a focused paper control, exports PDF, and reopens recent boards
   const saved = JSON.parse(await readFile(path, 'utf8'));
   assert.equal(saved.paper, 'dots');
   assert.equal(saved.marks[0].tool, 'pen');
+
+  await draw(420, 270);
+  assert.equal(await page.locator('#dirty-indicator').isVisible(), true);
+  const saveButton = page.locator('.top-actions').getByRole('button', {name: 'Save', exact: true});
+  await saveButton.click({timeout: 2500});
+  await page.waitForFunction(() => document.querySelector('#dirty-indicator').hidden);
+  assert.equal(JSON.parse(await readFile(path, 'utf8')).marks.length, 2);
 
   await page.locator('.export-button').click();
   await page.waitForFunction(() => document.querySelector('#status').textContent === 'PDF exported');
@@ -186,10 +196,10 @@ test('pen events keep pressure, remap a side button, and draw colored shapes', a
     await page.keyboard.press('F8');
     assert.equal(await page.locator('#undo').isEnabled(), true);
 
-    const blue = await page.locator('[data-color="#365fbc"]').boundingBox();
+    const blue = await page.locator('[data-color="#356078"]').boundingBox();
     await pen('mousePressed', blue.x + blue.width / 2 - box.x, blue.y + blue.height / 2 - box.y, 'middle', 4);
     await pen('mouseReleased', blue.x + blue.width / 2 - box.x, blue.y + blue.height / 2 - box.y, 'middle', 0);
-    assert.equal(await page.locator('[data-color="#365fbc"]').getAttribute('aria-pressed'), 'true');
+    assert.equal(await page.locator('[data-color="#356078"]').getAttribute('aria-pressed'), 'true');
     await page.getByRole('button', {name: 'Rectangle', exact: true}).click();
     await pen('mousePressed', 280, 140, 'left', 1, 0.4);
     await pen('mouseMoved', 360, 230, 'none', 1, 0.9);
@@ -198,14 +208,14 @@ test('pen events keep pressure, remap a side button, and draw colored shapes', a
     await page.waitForFunction(() => document.querySelector('#document-name').textContent === 'Pen session');
     const saved = JSON.parse(await readFile(path, 'utf8'));
     assert.deepEqual(saved.marks.map(mark => mark.tool), ['pen', 'rectangle']);
-    assert.equal(saved.marks[1].color, '#365fbc');
+    assert.equal(saved.marks[1].color, '#356078');
     assert.ok(saved.marks[0].points.some(point => point.pressure > 0.8));
     assert.ok(saved.marks[0].points.some(point => point.pressure < 0.3));
 
     await page.getByRole('button', {name: 'Eraser', exact: true}).click();
-    assert.equal(await page.locator('#size-slider').inputValue(), '24');
+    assert.equal(await page.locator('#size-slider').inputValue(), '40');
     await page.locator('#size-increase').click();
-    assert.equal(await page.locator('#size-slider').inputValue(), '28');
+    assert.equal(await page.locator('#size-slider').inputValue(), '44');
     await page.getByRole('button', {name: 'Delete stroke', exact: true}).click();
     assert.equal(await page.locator('#size-section').isHidden(), true);
     await pen('mousePressed', 240, 175, 'left', 1, 0.5);
@@ -456,7 +466,7 @@ test('Eraser rubs out part of a stroke and Delete removes the entire stroke', as
   await page.locator('#pen-only').uncheck();
   await page.locator('#settings-close').click();
   await page.locator('button[data-tool="pen"]').click();
-  await page.locator('button[data-color="#24252d"]').click();
+  await page.locator('button[data-color="#222624"]').click();
   const board = page.locator('#board');
   const box = await board.boundingBox();
   async function stroke(x, y, endX, endY) {
@@ -491,6 +501,16 @@ test('Eraser rubs out part of a stroke and Delete removes the entire stroke', as
 
   await page.getByRole('button', {name: 'Delete stroke', exact: true}).click();
   assert.equal(await page.locator('#size-section').isHidden(), true);
+  await page.mouse.move(box.x + 450, box.y + 300);
+  const pointer = page.locator('canvas[data-board-pointer]');
+  assert.equal(await pointer.getAttribute('data-kind'), 'delete');
+  assert.deepEqual(await pointer.evaluate(canvas => {
+    const scale = canvas.width / canvas.clientWidth;
+    const center = Math.floor(canvas.width / 2);
+    const ctx = canvas.getContext('2d');
+    return [[0, 0], [3, 3], [3, -3], [5, 0]].map(([dx, dy]) =>
+      ctx.getImageData(center + Math.round(dx * scale), center + Math.round(dy * scale), 1, 1).data[3] > 0);
+  }), [true, true, true, false]);
   await page.mouse.click(box.x + 450, box.y + 300);
   assert.deepEqual(await row(), [true, false, true]);
   await page.mouse.click(box.x + 360, box.y + 300);

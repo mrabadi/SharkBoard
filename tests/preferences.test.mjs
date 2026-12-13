@@ -23,19 +23,31 @@ test('ExpressKeys map observable shortcuts to adjustable actions and survive a r
   assert.equal(readPreferences('{').smoothing, 0);
 });
 
-test('pen width defaults to three and older preferences adopt the safe pen defaults', () => {
-  assert.equal(createPreferences().size, 3);
+test('ink defaults to two pixels and Professional Graphite, and the eraser starts at forty pixels', () => {
+  assert.equal(createPreferences().size, 2);
+  assert.equal(createPreferences().color, '#222624');
+  assert.equal(createPreferences().eraserSize, 40);
   const legacy = readPreferences(JSON.stringify({size: 4, eraserSize: 50, stylus: {1: 'click', 2: 'grab', 5: 'erase'}}));
-  assert.equal(legacy.size, 3);
+  assert.equal(legacy.size, 2);
   assert.equal(legacy.eraserSize, 50);
   assert.equal(legacy.stylus[1], 'constrain');
   assert.equal(legacy.stylus[2], 'grab');
   assert.equal(readPreferences('{"size":40,"stylus":{"1":"undo"}}').size, 10);
   assert.equal(readPreferences('{"size":0}').size, 1);
   legacy.stylus[1] = 'click';
-  legacy.size = 4;
+  legacy.size = 3;
+  legacy.color = '#24252d';
   assert.equal(readPreferences(JSON.stringify(legacy)).stylus[1], 'click');
-  assert.equal(readPreferences(JSON.stringify(legacy)).size, 4);
+  assert.equal(readPreferences(JSON.stringify(legacy)).size, 3);
+  assert.equal(readPreferences(JSON.stringify(legacy)).color, '#24252d');
+
+  const releaseDefaults = readPreferences('{"version":2,"size":3,"eraserSize":24,"color":"#24252D"}');
+  assert.equal(releaseDefaults.size, 2);
+  assert.equal(releaseDefaults.color, '#222624');
+  assert.equal(releaseDefaults.eraserSize, 40);
+  const custom = readPreferences('{"version":2,"size":5,"color":"#123abc"}');
+  assert.equal(custom.size, 5);
+  assert.equal(custom.color, '#123abc');
 });
 
 test('the primary button defaults to shape constraint and keeps custom bindings on upgrade', () => {

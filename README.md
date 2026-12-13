@@ -13,8 +13,8 @@ npm start
 
 On x86-64 Linux, build the standalone archive and Ubuntu package with `npm run package:linux`. The files land in `release/` and include Electron.
 
-- **Portable** — extract `sharkboard-0.3.0-linux-x64.tar.gz` and run `./sharkboard` inside the extracted folder. Keep the folder where you want it, then run `./install-user.sh` from that folder to add a launcher and file association for your account.
-- **Ubuntu** — run `sudo apt install ./release/sharkboard_0.3.0_amd64.deb`. Open SharkBoard from your applications menu or double-click a `.sharkboard` file.
+- **Portable** — extract `sharkboard-0.3.1-linux-x64.tar.gz` and run `./sharkboard` inside the extracted folder. Keep the folder where you want it, then run `./install-user.sh` from that folder to add a launcher and file association for your account.
+- **Ubuntu** — run `sudo apt install ./release/sharkboard_0.3.1_amd64.deb`. Open SharkBoard from your applications menu or double-click a `.sharkboard` file.
 
 ## Set up a Wacom Intuos
 
@@ -37,13 +37,15 @@ On Linux, SharkBoard follows Electron's display backend selection. When comparin
 
 ## Work with boards
 
-**File** holds New, Open, Open Recent, Save, Save As, and Export PDF. Save `.sharkboard` to keep the artwork editable. PDF export preserves vector strokes and paper, and uses multiple US Letter pages for continuous boards when needed.
+Use **Save** or **Export PDF** in the toolbar. The **File** menu also holds New, Open, Open Recent, and Save As. A `.sharkboard` file keeps the artwork editable. PDF export preserves vector strokes and paper, and uses multiple US Letter pages for continuous boards when needed.
 
 **Edit** offers **Copy canvas view** to copy the current canvas view as an image. Both **Clear ink** in **Edit** and the floating **Clear** button ask before clearing the board. **Undo** restores the cleared ink in one step. Use **View** to change the paper and canvas mode, **Tools** to choose a drawing tool, and **Help** for keyboard shortcuts.
 
-Scroll to pan, hold Space and drag to grab, and hold Ctrl or Command while scrolling to zoom. Pen width runs from 1 to 10 px and starts at 3 px. Use `[` and `]` to resize the active pen or eraser. Use **Focus mode** to hide the controls and fill the window with the canvas while sharing.
+Quick swatches offer graphite, red, green, blue, and yellow. Open the ink palette for FrogSketch's 62 Professional shades or enter a custom color with hex or RGB.
 
-A small dot marks your pen or mouse position on the canvas. The hand cursor closes while grabbing, and the eraser ring shows the active eraser size. The pen cursor also stays visible over controls.
+Scroll to pan, hold Space and drag to grab, and hold Ctrl or Command while scrolling to zoom. Pen and shape widths run from 1 to 10 px and start at 2 px. Eraser size runs from 4 to 120 px and starts at 40 px. Use `[` and `]` to resize the active pen or eraser. Use **Focus mode** to hide the controls and fill the window with the canvas while sharing.
+
+The pen cursor is a small dot. **Delete stroke** uses a small X. The hand cursor closes while grabbing, and the eraser ring shows the active eraser size. The pen cursor also stays visible over controls.
 
 SharkBoard renders ink at up to 2× resolution on standard displays, uses native resolution on HiDPI displays, and caches completed strokes for dense boards.
 

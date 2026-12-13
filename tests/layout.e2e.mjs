@@ -39,6 +39,11 @@ test('the canvas fills its workspace below a full-width header and expands in fo
       assert.equal(header.y, 0);
       assert.equal(header.width, width);
       assert.ok(header.height >= 52 && header.height <= 56, 'the complete menu and actions fit in a single compact header');
+      const save = await page.locator('.top-actions [data-action="save"]').boundingBox();
+      const exportPDF = await page.locator('.top-actions [data-action="export-pdf"]').boundingBox();
+      assert.equal(save.y, exportPDF.y);
+      assert.ok(save.x >= 0 && save.x + save.width <= exportPDF.x && exportPDF.x + exportPDF.width <= width,
+        'Save and Export PDF are side by side inside the window');
       const editingFrame = await frame();
       assert.deepEqual(editingFrame, {x: 0, y: header.height, width, height: height - header.height});
       assert.equal(await board.evaluate((canvas, top) => [

@@ -8,13 +8,13 @@ export const stylusActions = {
   constrain: 'Constrain shape', grab: 'Hold to grab', pen: 'Return to pen', click: 'Primary click',
   erase: 'Hold to erase', delete: 'Hold to delete strokes', ...tabletActions,
 };
-export const PEN_SIZE = {min: 1, max: 10, default: 3};
+export const PEN_SIZE = {min: 1, max: 10, default: 2};
 
 const modifierKeys = ['Control', 'Alt', 'Meta', 'Shift', 'AltGraph', 'Fn', 'OS'];
 
 export function createPreferences() {
   return {
-    version: 2, color: '#24252d', size: PEN_SIZE.default, eraserSize: 24, smoothing: 0, pressure: true, penOnly: false,
+    version: 3, color: '#222624', size: PEN_SIZE.default, eraserSize: 40, smoothing: 0, pressure: true, penOnly: false,
     tablet: ['undo', 'redo', 'size-down', 'size-up'].map((action, index) => ({
       shortcut: {key: String(index + 1), ctrl: true, alt: true, meta: false, shift: false}, action,
     })),
@@ -52,11 +52,17 @@ export function readPreferences(text) {
   try { saved = JSON.parse(text); } catch { return defaults; }
   if (!saved || typeof saved !== 'object') return defaults;
   const legacy = saved.version === undefined;
+  const oldInkDefaults = legacy || saved.version === 1 || saved.version === 2;
+  const previousSizes = {size: legacy ? 4 : 3, eraserSize: 24};
   for (const [name, min, max] of [['size', PEN_SIZE.min, PEN_SIZE.max], ['eraserSize', 4, 120], ['smoothing', 0, 100]]) {
-    const value = name === 'size' && legacy && saved.size === 4 ? PEN_SIZE.default : saved[name];
+    const value = saved[name];
+    if (oldInkDefaults && value === previousSizes[name]) continue;
     if (Number.isFinite(value)) defaults[name] = Math.round(Math.min(max, Math.max(min, value)));
   }
-  if (/^#[0-9a-f]{6}$/i.test(saved.color)) defaults.color = saved.color.toLowerCase();
+  if (typeof saved.color === 'string' && /^#[0-9a-f]{6}$/i.test(saved.color)) {
+    const color = saved.color.toLowerCase();
+    if (!oldInkDefaults || color !== '#24252d') defaults.color = color;
+  }
   for (const flag of ['pressure', 'penOnly']) {
     if (typeof saved[flag] === 'boolean') defaults[flag] = saved[flag];
   }

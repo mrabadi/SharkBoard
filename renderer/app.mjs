@@ -1,6 +1,7 @@
 import {createBoard} from './board.mjs';
 import {createDrawing} from './drawing.mjs';
 import {createDocument} from './document.mjs';
+import {createPalette} from './palette.mjs';
 import {createPreferences, formatShortcut, PEN_SIZE, readPreferences, shortcutAction, shortcutFromEvent, stylusActions, tabletActions} from './preferences.mjs';
 
 const $ = id => document.getElementById(id);
@@ -40,6 +41,7 @@ const board = createBoard(canvas, {
   getStylusAction: button => preferences.stylus[button],
   onAction: action => invokeAction(action),
 });
+const palette = createPalette({onSelect: chooseColor});
 
 function snapshot() {
   return createDocument({paper, mode, marks: drawing.marks});
@@ -156,17 +158,10 @@ function updateToolControls() {
   for (const button of document.querySelectorAll('button[data-tool]')) {
     button.setAttribute('aria-pressed', String(button.dataset.tool === tool));
   }
-  let paletteColor = false;
-  for (const button of document.querySelectorAll('[data-color]')) {
-    const selected = button.dataset.color === preferences.color;
-    paletteColor ||= selected;
-    button.setAttribute('aria-pressed', String(selected));
-  }
+  palette.update(preferences.color);
   const erasing = tool === 'eraser';
   const size = erasing ? preferences.eraserSize : preferences.size;
   $('size-section').hidden = tool === 'delete';
-  $('color-picker').value = preferences.color;
-  $('color-picker').closest('.custom-color').dataset.selected = String(!paletteColor);
   $('size-label').textContent = erasing ? 'Eraser size' : 'Stroke width';
   $('size-slider').min = erasing ? 4 : PEN_SIZE.min;
   $('size-slider').max = erasing ? 120 : PEN_SIZE.max;
@@ -478,7 +473,7 @@ function invokeAction(action) {
     case 'fit': board.fit(); break;
     case 'focus': focusMode(!document.body.classList.contains('focus-mode')); break;
     case 'fullscreen': void files.toggleFullscreen().then(setFullscreenState).catch(error => report(error.message)); break;
-    case 'custom-color': $('color-picker').showPicker(); break;
+    case 'custom-color': palette.open(); break;
     case 'settings': openSettings(); break;
     case 'wacom-help': openSettings(true); break;
     case 'shortcuts': showShortcuts(); break;
@@ -503,9 +498,6 @@ function invokeAction(action) {
 
 for (const button of document.querySelectorAll('button[data-tool]')) {
   button.addEventListener('click', () => selectTool(button.dataset.tool));
-}
-for (const button of document.querySelectorAll('[data-color]')) {
-  button.addEventListener('click', () => chooseColor(button.dataset.color));
 }
 for (const button of document.querySelectorAll('[data-action]')) {
   button.addEventListener('click', () => {
@@ -539,7 +531,7 @@ document.addEventListener('pointerdown', event => {
     return;
   }
   if (action !== 'click') return;
-  const target = event.target.closest('button, select, input[type="color"], input[type="checkbox"]');
+  const target = event.target.closest('button, select, input[type="checkbox"]');
   if (!target || target.disabled) return;
   event.preventDefault();
   penControl = {target, pointerId: event.pointerId, button: event.button};
@@ -551,7 +543,7 @@ document.addEventListener('pointerup', event => {
   if (!target.contains(event.target)) return;
   event.preventDefault();
   target.focus({preventScroll: true});
-  if (target.matches('select, input[type="color"]') && target.showPicker && navigator.userActivation.isActive) target.showPicker();
+  if (target.matches('select') && target.showPicker && navigator.userActivation.isActive) target.showPicker();
   else target.click();
 });
 document.addEventListener('pointercancel', event => {
@@ -560,7 +552,7 @@ document.addEventListener('pointercancel', event => {
 });
 document.addEventListener('pointermove', movePenCursor);
 document.documentElement.addEventListener('pointerleave', hidePenCursor);
-for (const dialog of [settings, help, clearDialog]) dialog.addEventListener('close', hidePenCursor);
+for (const dialog of [settings, help, clearDialog, palette.dialog]) dialog.addEventListener('close', hidePenCursor);
 $('help-close').addEventListener('click', () => help.close());
 clearDialog.addEventListener('close', () => {
   if (clearDialog.returnValue !== 'clear' || !drawing.clear()) return;
@@ -568,7 +560,6 @@ clearDialog.addEventListener('close', () => {
   board.render();
   report('Canvas cleared');
 });
-$('color-picker').addEventListener('input', event => chooseColor(event.target.value));
 $('size-slider').addEventListener('input', event => changeSize(Number(event.target.value)));
 $('paper').addEventListener('change', event => changePaper(event.target.value));
 $('mode').addEventListener('change', event => changeMode(event.target.value));

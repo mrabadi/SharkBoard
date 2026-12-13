@@ -87,15 +87,23 @@ function drawPointer(pointer, kind, radius, dpi) {
     return
   }
 
-  if (kind === 'eraser') {
+  if (kind === 'eraser' || kind === 'delete') {
     ctx.beginPath()
-    ctx.arc(0, 0, radius, 0, 2 * Math.PI)
+    if (kind === 'delete') {
+      ctx.moveTo(-radius, -radius)
+      ctx.lineTo(radius, radius)
+      ctx.moveTo(-radius, radius)
+      ctx.lineTo(radius, -radius)
+    } else {
+      ctx.arc(0, 0, radius, 0, 2 * Math.PI)
+    }
     ctx.lineWidth = 3.5
     ctx.strokeStyle = '#fff'
     ctx.stroke()
     ctx.lineWidth = 1.65
     ctx.strokeStyle = CURSOR_INK
     ctx.stroke()
+    if (kind === 'delete') return
   }
 
   ctx.beginPath()
@@ -245,8 +253,9 @@ export function createBoard(canvas, {
     pointer.hidden = !visible
     if (!visible) return
 
-    const kind = eraser ? 'eraser' : tool === 'hand' ? (gesture ? 'closed-hand' : 'open-hand') : 'dot'
-    const radius = eraser ? (gesture?.diameter ?? getState().eraserSize) * zoom / 2 : CURSOR_DOT_RADIUS
+    const kind = eraser ? 'eraser' : tool === 'delete' ? 'delete' : tool === 'hand' ? (gesture ? 'closed-hand' : 'open-hand') : 'dot'
+    const radius = eraser ? (gesture?.diameter ?? getState().eraserSize) * zoom / 2
+      : kind === 'delete' ? DELETE_DIAMETER_PX / 2 : CURSOR_DOT_RADIUS
     const dpi = window?.devicePixelRatio || 1
     const appearance = `${kind}/${radius}/${dpi}`
     if (appearance !== pointerAppearance) {

@@ -503,13 +503,21 @@ test('Delete removes a whole stroke with a fixed screen-space hit width at incre
   drawing.reset([selected, nearby])
   board.zoomBy(2)
   canvas.pointer('pointerdown', 260, 200)
-  assert.equal(canvas.pointerLayer.dataset.kind, 'dot')
+  const pointer = canvas.pointerLayer
+  assert.equal(pointer.dataset.kind, 'delete')
+  assert.deepEqual(pointer.calls.filter(([method]) => method === 'moveTo' || method === 'lineTo').map(call => call.slice(0, 3)), [
+    ['moveTo', -4, -4], ['lineTo', 4, 4], ['moveTo', -4, 4], ['lineTo', 4, -4],
+  ])
+  assert.ok(!pointer.calls.some(([method]) => method === 'arc'))
+  assert.ok(pointer.calls.some(([method]) => method === 'stroke'))
+  assert.ok(!pointer.calls.some(([method]) => method === 'fill'))
   canvas.pointer('pointerup', 260, 200, { buttons: 0 })
   assert.deepEqual(drawing.marks, [nearby])
 
   drawing.undo()
   state.tool = 'pen'
   canvas.pointer('pointerdown', 260, 200, { button: 2, buttons: 2 })
+  assert.equal(pointer.dataset.kind, 'delete')
   canvas.pointer('pointerup', 260, 200, { button: 2, buttons: 0 })
   assert.deepEqual(drawing.marks, [nearby])
   assert.equal(canvas.dataset.tool, 'pen')
