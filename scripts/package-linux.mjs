@@ -84,9 +84,10 @@ export async function packageLinux({
     const stagedDeb = join(staging, debName);
     await stagePortable(root, runtime, portable, manifest);
     await stageDeb(root, debTree, portable, manifest);
+    await run('chmod', ['-R', 'go-w', debTree]);
 
     const built = await Promise.allSettled([
-      run('tar', ['--sort=name', '--owner=0', '--group=0', '-czf', stagedArchive, '-C', staging, basename]),
+      run('tar', ['--sort=name', '--owner=0', '--group=0', '--mode=go-w', '-czf', stagedArchive, '-C', staging, basename]),
       run('dpkg-deb', ['--root-owner-group', '-Zgzip', '-z6', '--build', debTree, stagedDeb]),
     ]);
     for (const result of built) {

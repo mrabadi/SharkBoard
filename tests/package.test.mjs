@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
-import {access, mkdtemp, mkdir, readFile, readlink, rm, stat, writeFile} from 'node:fs/promises';
+import {access, chmod, mkdtemp, mkdir, readFile, readlink, rm, stat, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {basename, join} from 'node:path';
 import test from 'node:test';
@@ -18,6 +18,7 @@ async function packagedFixture(t) {
   const release = join(directory, 'artifacts');
   await mkdir(resources, {recursive: true});
   await writeFile(join(runtime, 'electron'), "#!/bin/sh\nprintf '%s\\n' \"$@\"\n", {mode: 0o755});
+  await chmod(join(runtime, 'electron'), 0o777);
   await writeFile(join(runtime, 'chrome-sandbox'), '');
   await writeFile(join(resources, 'default_app.asar'), 'stock Electron welcome app');
   await writeFile(join(runtime, 'LICENSE'), 'Electron notice');
@@ -34,6 +35,7 @@ test('Linux packaging ships a portable launcher and an Ubuntu file association',
   const bundle = join(extracted, basename(archive, '.tar.gz'));
   const sample = join(directory, 'A board.sharkboard');
   assert.equal((await run(join(bundle, 'sharkboard'), ['--ozone-platform=wayland', sample])).stdout, `--ozone-platform=wayland\n${sample}\n`);
+  assert.equal((await stat(join(bundle, 'sharkboard-bin'))).mode & 0o022, 0);
   const app = join(bundle, 'resources', 'app');
   const manifest = JSON.parse(await readFile(join(app, 'package.json'), 'utf8'));
   assert.equal(manifest.productName, 'SharkBoard');
@@ -54,6 +56,7 @@ test('Linux packaging ships a portable launcher and an Ubuntu file association',
   assert.match(desktop, /^MimeType=application\/vnd\.sharkboard\+json;$/m);
   assert.match(mime, /<glob pattern="\*\.sharkboard"\/>/);
   await access(join(installed, 'usr', 'share', 'icons', 'hicolor', '512x512', 'apps', 'sharkboard.png'));
+  assert.equal((await stat(join(installed, 'opt', 'sharkboard', 'sharkboard-bin'))).mode & 0o022, 0);
   await access(join(installed, 'opt', 'sharkboard', 'resources', 'app', manifest.main));
   assert.equal((await stat(join(installed, 'opt', 'sharkboard', 'chrome-sandbox'))).mode & 0o7777, 0o4755);
 });
