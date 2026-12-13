@@ -8,7 +8,15 @@ function line(x1, y1, x2, y2, tool = 'line') {
 }
 
 class FakeCanvas extends EventTarget {
-  ownerDocument = { defaultView: { devicePixelRatio: 1 }, createElement: () => new FakeCanvas() }
+  layers = []
+  ownerDocument = {
+    defaultView: { devicePixelRatio: 1, Path2D: class { constructor(commands) { this.commands = commands } } },
+    createElement: () => {
+      const layer = new FakeCanvas()
+      this.layers.push(layer)
+      return layer
+    },
+  }
   calls = []
   dataset = {}
   style = {}
@@ -40,10 +48,12 @@ class FakeCanvas extends EventTarget {
     }))
   }
 
-  pointer(type, clientX, clientY, options = {}) {
-    this.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), {
+  pointer(type, clientX, clientY, { time = 1000, ...options } = {}) {
+    const event = Object.assign(new Event(type, { cancelable: true }), {
       pointerId: 1, pointerType: 'pen', button: 0, buttons: 1, pressure: 0.4, clientX, clientY, ...options,
-    }))
+    })
+    Object.defineProperty(event, 'timeStamp', { value: time })
+    this.dispatchEvent(event)
   }
 }
 
@@ -53,6 +63,10 @@ function testBoard(settings = {}, callbacks = {}) {
   const state = { tool: 'pen', paper: 'blank', mode: 'continuous', color: '#234567', size: 4, eraserSize: 18, smoothing: 0, ...settings }
   const board = surface.createBoard(canvas, { drawing, getState: () => state, ...callbacks })
   return { canvas, drawing, state, board }
+}
+
+function displayedRaster(canvas) {
+  return canvas.calls.findLast(([method]) => method === 'drawImage')?.[1] ?? canvas
 }
 
 test('undo and redo step through visible ink, and new work discards redo', () => {
@@ -183,16 +197,16 @@ test('continuous scrolling and stylus grab move the canvas with cursor-centered 
 
   canvas.wheel(140, 260, 0, -100, { ctrlKey: true })
   assert.ok(view.zoom > 1)
-  canvas.pointer('pointerdown', 140, 260)
-  canvas.pointer('pointerup', 140, 260, { buttons: 0 })
+  canvas.pointer('pointerdown', 140, 260, { time: 1300 })
+  canvas.pointer('pointerup', 140, 260, { buttons: 0, time: 1310 })
   const point = drawing.marks[0].points[0]
   assert.ok(Math.abs(point.x - 100) < 0.001)
   assert.ok(Math.abs(point.y - 350) < 0.001)
 
   board.resetView()
   assert.equal(view.zoom, 1)
-  canvas.pointer('pointerdown', 100, 250)
-  canvas.pointer('pointerup', 100, 250, { buttons: 0 })
+  canvas.pointer('pointerdown', 100, 250, { time: 1400 })
+  canvas.pointer('pointerup', 100, 250, { buttons: 0, time: 1410 })
   assert.equal(drawing.marks[1].points[0].y, 250)
 })
 
@@ -206,10 +220,11 @@ test('fixed paper fits and clips a single page while the pattern stays on the sh
   assert.ok(zoom < 1)
   const marginX = (800 - ink.PAPER_WIDTH * zoom) / 2
   const marginY = (600 - ink.PAPER_HEIGHT * zoom) / 2
-  assert.ok(canvas.calls.some(([method, x, y, width, height]) =>
+  const raster = displayedRaster(canvas)
+  assert.ok(raster.calls.some(([method, x, y, width, height]) =>
     method === 'rect' && x === 0 && y === 0 && width === ink.PAPER_WIDTH && height === ink.PAPER_HEIGHT))
-  assert.ok(canvas.calls.some(([method]) => method === 'clip'))
-  const patternFill = canvas.calls.find(([method, , , , , style]) => method === 'fillRect' && style?.repetition === 'repeat')
+  assert.ok(raster.calls.some(([method]) => method === 'clip'))
+  const patternFill = raster.calls.find(([method, , , , , style]) => method === 'fillRect' && style?.repetition === 'repeat')
   assert.ok(patternFill)
   assert.ok(patternFill[5].tile.calls.some(([method]) => method === 'arc'))
 
@@ -238,8 +253,9 @@ test('the configured stylus eraser previews a sized circle and removes ink on re
   assert.match(canvas.pointerLayer.style.transform, /32px, 20px/)
   assert.ok(canvas.pointerLayer.calls.some(([method, x, y, radius]) => method === 'arc' && x === 0 && y === 0 && radius === 11))
   assert.deepEqual(drawing.marks, [hit, miss])
-  const sinceFrame = canvas.calls.findLastIndex(([method]) => method === 'setTransform')
-  assert.deepEqual(canvas.calls.slice(sinceFrame).filter(([method]) => method === 'moveTo').map(([, x]) => x), [80])
+  const raster = displayedRaster(canvas)
+  const sinceFrame = raster.calls.findLastIndex(([method]) => method === 'setTransform')
+  assert.deepEqual(raster.calls.slice(sinceFrame).filter(([method]) => method === 'moveTo').map(([, x]) => x), [80])
 
   canvas.pointer('pointerup', 32, 20, { button: 5, buttons: 0 })
   assert.deepEqual(drawing.marks, [miss])
@@ -286,11 +302,11 @@ test('a barrel-button grab takes over cleanly when pressed with the stylus tip d
   canvas.pointer('pointermove', 35, 40, { button: 2, buttons: 3 })
   canvas.pointer('pointermove', 75, 50, { button: -1, buttons: 3 })
   canvas.pointer('pointermove', 75, 50, { button: 2, buttons: 1 })
-  canvas.pointer('pointerup', 75, 50, { buttons: 0 })
+  canvas.pointer('pointerup', 75, 50, { buttons: 0, time: 1310 })
 
   assert.equal(drawing.marks.length, 1)
   assert.deepEqual(drawing.marks[0].points.at(-1), { x: 35, y: 40, pressure: 0.4 })
-  canvas.pointer('pointerdown', 75, 50)
+  canvas.pointer('pointerdown', 75, 50, { time: 1300 })
   canvas.pointer('pointerup', 75, 50, { buttons: 0 })
   assert.deepEqual(drawing.marks[1].points[0], { x: 35, y: 40, pressure: 0.4 })
 })
@@ -318,4 +334,115 @@ test('pen and mouse hover show a precise pointer without touching or repainting 
   canvas.pointer('pointerleave', 0, 0, { pointerType: 'mouse', button: -1, buttons: 0 })
   assert.equal(canvas.dataset.cursorVisible, 'false')
   assert.equal(canvas.pointerLayer.hidden, true)
+})
+
+test('a barrel grab rejects incidental tip contact before and after panning but accepts a deliberate stroke', () => {
+  const { canvas, drawing } = testBoard()
+  canvas.pointer('pointerdown', 100, 100)
+  canvas.pointer('pointermove', 101, 100, { button: -1 })
+  canvas.pointer('pointermove', 101, 100, { button: 2, buttons: 3 })
+  canvas.pointer('pointermove', 141, 120, { button: -1, buttons: 3 })
+  canvas.pointer('pointermove', 141, 120, { button: 2, buttons: 1 })
+  canvas.pointer('pointermove', 151, 130, { button: -1, buttons: 1 })
+  canvas.pointer('pointerup', 151, 130, { buttons: 0, time: 1010 })
+  assert.equal(drawing.marks.length, 0)
+
+  canvas.pointer('pointerdown', 151, 130, { time: 1040 })
+  canvas.pointer('pointermove', 152, 131, { button: -1, time: 1045 })
+  canvas.pointer('pointerup', 152, 131, { buttons: 0, time: 1050 })
+  assert.equal(drawing.marks.length, 0)
+
+  canvas.pointer('pointerdown', 151, 130, { time: 1070 })
+  canvas.pointer('pointermove', 161, 139, { button: -1, time: 1090 })
+  canvas.pointer('pointerup', 161, 139, { buttons: 0, time: 1110 })
+  assert.equal(drawing.marks.length, 1)
+  assert.deepEqual(drawing.marks[0].points, [{ x: 111, y: 110, pressure: 0.4 }, { x: 121, y: 119, pressure: 0.4 }])
+})
+
+test('releasing Space while the tip remains down ends the grab and leaves no trailing ink', () => {
+  const { canvas, drawing, board } = testBoard()
+  canvas.ownerDocument.defaultView.performance = { now: () => 1040 }
+  board.setGrabModifier(true)
+  canvas.pointer('pointerdown', 200, 160)
+  canvas.pointer('pointermove', 240, 170, { button: -1 })
+  board.setGrabModifier(false)
+
+  assert.equal(canvas.dataset.grabbing, 'false')
+  canvas.pointer('pointermove', 270, 190, { button: -1, time: 1050 })
+  canvas.pointer('pointerup', 270, 190, { buttons: 0, time: 1060 })
+  assert.equal(drawing.marks.length, 0)
+
+  canvas.pointer('pointerdown', 240, 170, { time: 1080 })
+  canvas.pointer('pointerup', 240, 170, { buttons: 0, time: 1090 })
+  assert.equal(drawing.marks.length, 0)
+
+  canvas.pointer('pointerdown', 240, 170, { time: 1300 })
+  canvas.pointer('pointerup', 240, 170, { buttons: 0, time: 1310 })
+  assert.deepEqual(drawing.marks[0].points, [{ x: 200, y: 160, pressure: 0.4 }])
+})
+
+test('ink uses a single dot and the hand closes only while grabbing the canvas', () => {
+  const { canvas, state, board } = testBoard()
+  canvas.pointer('pointerenter', 220, 180, { button: -1, buttons: 0 })
+  const pointer = canvas.pointerLayer
+  assert.equal(pointer.dataset.kind, 'dot')
+  assert.equal(pointer.calls.filter(([method]) => method === 'arc').length, 1)
+  assert.equal(pointer.calls.some(([method]) => method === 'lineTo'), false)
+
+  state.tool = 'hand'
+  board.render()
+  assert.equal(pointer.dataset.kind, 'open-hand')
+  const openPath = pointer.calls.findLast(([method, path]) => method === 'fill' && path?.commands)?.[1]
+  assert.ok(openPath)
+  canvas.pointer('pointerdown', 220, 180)
+  assert.equal(pointer.dataset.kind, 'closed-hand')
+  const closedPath = pointer.calls.findLast(([method, path]) => method === 'fill' && path?.commands)?.[1]
+  assert.ok(closedPath)
+  assert.notEqual(closedPath.commands, openPath.commands)
+
+  canvas.pointer('pointerup', 220, 180, { buttons: 0 })
+  assert.equal(pointer.dataset.kind, 'open-hand')
+})
+
+test('inking and appending on a dense stationary board rasterize only new marks', () => {
+  const { canvas, drawing, board } = testBoard()
+  const strokes = () => [canvas, ...canvas.layers]
+    .reduce((total, layer) => total + layer.calls.filter(([method]) => method === 'stroke').length, 0)
+  drawing.reset(Array.from({ length: 5000 }, (_, index) => line(30 + index % 600, 20 + index % 500, 50 + index % 600, 40 + index % 500)))
+  board.render()
+  const beforeGesture = strokes()
+  assert.equal(beforeGesture, 5000)
+
+  canvas.pointer('pointerdown', 20, 30)
+  canvas.pointer('pointermove', 30, 45, { button: -1 })
+  canvas.pointer('pointermove', 45, 55, { button: -1 })
+  canvas.pointer('pointerup', 55, 65, { buttons: 0 })
+  assert.equal(drawing.marks.length, 5001)
+  assert.ok(strokes() - beforeGesture < 12, 'live ink and commit must not redraw existing marks')
+  assert.ok(canvas.calls.some(([method]) => method === 'drawImage'), 'the visible board receives the committed raster')
+
+  const beforeAppend = strokes()
+  drawing.add(line(80, 80, 100, 100))
+  board.render()
+  assert.equal(strokes() - beforeAppend, 1)
+})
+
+test('choosing the already active Pen with a barrel button does not split a stroke', () => {
+  const actions = []
+  const { canvas, drawing } = testBoard({}, {
+    getStylusAction: button => button === 1 ? 'pen' : undefined,
+    onAction: action => actions.push(action),
+  })
+
+  canvas.pointer('pointerdown', 20, 30)
+  canvas.pointer('pointermove', 35, 40, { button: -1 })
+  canvas.pointer('pointermove', 40, 45, { button: 1, buttons: 5 })
+  canvas.pointer('pointermove', 50, 55, { button: 1, buttons: 1 })
+  canvas.pointer('pointerup', 60, 70, { buttons: 0 })
+  assert.deepEqual(drawing.marks.map(mark => mark.points.map(point => point.x)), [[20, 35, 40, 50, 60]])
+  assert.deepEqual(actions, [])
+
+  canvas.pointer('pointerdown', 60, 70, { button: 1, buttons: 4 })
+  canvas.pointer('pointerup', 60, 70, { button: 1, buttons: 0 })
+  assert.deepEqual(actions, ['pen'])
 })

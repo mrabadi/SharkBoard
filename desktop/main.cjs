@@ -1,7 +1,8 @@
-const {app, BrowserWindow, Menu, dialog, ipcMain, protocol} = require('electron');
+const {app, BrowserWindow, ClipboardItem, Menu, clipboard, dialog, ipcMain, nativeImage, protocol} = require('electron');
 const {readFile} = require('node:fs/promises');
 const {join, resolve} = require('node:path');
 const {assetRoute, isEditor} = require('./asset-route.cjs');
+const {writeCanvasToClipboard} = require('./canvas-clipboard.cjs');
 const {createFileService} = require('./files.cjs');
 
 const root = join(__dirname, '..');
@@ -70,6 +71,13 @@ if (!app.requestSingleInstanceLock()) {
     const handlers = {
       save: files.save, open: files.open, 'open-recent': files.openRecent, 'list-recent': files.listRecent,
       'clear-recent': files.clearRecent, 'export-pdf': files.exportPDF,
+      'copy-canvas': dataURL => writeCanvasToClipboard(dataURL, {nativeImage, clipboard, ClipboardItem}),
+      'toggle-fullscreen': () => {
+        const fullscreen = !window.isFullScreen();
+        window.setFullScreen(fullscreen);
+        return fullscreen;
+      },
+      about: () => ({version: app.getVersion(), platform: process.platform}),
       'open-requested-path': path => {
         if (!offeredPath || path !== offeredPath) throw new Error('This board is no longer queued to open.');
         offeredPath = undefined;
@@ -131,6 +139,9 @@ function createWindow() {
   window.webContents.setWindowOpenHandler(() => ({action: 'deny'}));
   window.webContents.on('will-navigate', event => event.preventDefault());
   window.once('ready-to-show', () => window?.show());
+  const contents = window.webContents;
+  window.on('enter-full-screen', () => contents.send('sharkboard:fullscreen-changed', true));
+  window.on('leave-full-screen', () => contents.send('sharkboard:fullscreen-changed', false));
   window.on('close', event => {
     if (!edited || closing || !rendererReady || window.webContents.isCrashed()) return;
     event.preventDefault();

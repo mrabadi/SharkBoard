@@ -7,6 +7,12 @@ const MAX_ZOOM = 8
 const BUTTON_MASK = [1, 4, 2, 8, 16, 32]
 const PAGE_BOUNDS = { left: 0, top: 0, right: PAPER_WIDTH, bottom: PAPER_HEIGHT }
 const PAGE_MARGIN = 24
+const GRAB_RELEASE_MS = 160
+const DELIBERATE_MOVE_PX = 4
+const CURSOR_INK = '#25232a'
+const CURSOR_DOT_RADIUS = 2
+const OPEN_HAND_PATH = 'M7.8 13.5V6.7a1.35 1.35 0 0 1 2.7 0v3h.65V4.8a1.35 1.35 0 0 1 2.7 0v4.9h.65V6a1.35 1.35 0 0 1 2.7 0v5h.65V8.6a1.35 1.35 0 0 1 2.7 0v5.9c0 4-2.5 6.5-6.3 6.5h-1.5c-2.3 0-4.1-.9-5.3-2.7l-3.6-5.2a1.4 1.4 0 0 1 2.15-1.79z'
+const CLOSED_HAND_PATH = 'M6.6 12V8.8a1.55 1.55 0 0 1 3.1 0V7.4a1.55 1.55 0 0 1 3.1 0v-.6a1.55 1.55 0 0 1 3.1 0v1.1a1.55 1.55 0 0 1 3.1 0v6.7c0 3.7-2.1 5.9-5.8 5.9h-1.7c-2.5 0-4.2-1.1-5.25-3L4.8 15c-.57-1.05-.4-2 .4-2.6z'
 
 function insidePage({ x, y }) {
   return x >= 0 && x <= PAPER_WIDTH && y >= 0 && y <= PAPER_HEIGHT
@@ -33,7 +39,6 @@ function makePaperPattern(canvas, ctx, paper) {
   return ctx.createPattern(tile, 'repeat')
 }
 
-
 function createPointer(canvas) {
   const pointer = canvas.ownerDocument.createElement('canvas')
   pointer.dataset.boardPointer = ''
@@ -53,45 +58,47 @@ function drawPointer(pointer, kind, radius, dpi) {
   const ctx = pointer.getContext('2d')
   ctx.setTransform(dpi, 0, 0, dpi, center * dpi, center * dpi)
   ctx.lineCap = ctx.lineJoin = 'round'
-  ctx.beginPath()
-
-  if (kind === 'move' || kind === 'grab') {
-    const tip = kind === 'grab' ? 7 : 10
-    for (let axis = 0; axis < 4; axis++) {
-      ctx.moveTo(0, 0)
-      ctx.lineTo(0, tip)
-      ctx.moveTo(-3, tip - 3)
-      ctx.lineTo(0, tip)
-      ctx.lineTo(3, tip - 3)
-      ctx.rotate(Math.PI / 2)
+  if (kind === 'open-hand' || kind === 'closed-hand') {
+    const closed = kind === 'closed-hand'
+    const Path = pointer.ownerDocument.defaultView.Path2D
+    const hand = new Path(closed ? CLOSED_HAND_PATH : OPEN_HAND_PATH)
+    ctx.translate(-12, -12)
+    ctx.lineWidth = 3.5
+    ctx.strokeStyle = '#fff'
+    ctx.stroke(hand)
+    ctx.fillStyle = '#fff'
+    ctx.fill(hand)
+    ctx.lineWidth = 1.6
+    ctx.strokeStyle = CURSOR_INK
+    ctx.stroke(hand)
+    if (closed) {
+      ctx.beginPath()
+      ctx.moveTo(6.3, 12.3)
+      ctx.quadraticCurveTo(8.7, 9.6, 10.6, 11.7)
+      ctx.lineTo(12.5, 13.5)
+      ctx.stroke()
     }
-  } else {
-    ctx.arc(0, 0, radius, 0, 2 * Math.PI)
-    if (kind === 'target') {
-      for (let axis = 0; axis < 4; axis++) {
-        ctx.moveTo(0, 8)
-        ctx.lineTo(0, 12)
-        ctx.rotate(Math.PI / 2)
-      }
-    }
+    return
   }
 
-  ctx.lineWidth = 4
-  ctx.strokeStyle = '#fff'
-  ctx.stroke()
-  ctx.lineWidth = 1.65
-  ctx.strokeStyle = '#25232a'
-  ctx.stroke()
-
-  if (kind !== 'move' && kind !== 'grab') {
+  if (kind === 'eraser') {
     ctx.beginPath()
-    ctx.arc(0, 0, 1.4, 0, 2 * Math.PI)
-    ctx.fillStyle = '#25232a'
-    ctx.fill()
-    ctx.lineWidth = 1.1
+    ctx.arc(0, 0, radius, 0, 2 * Math.PI)
+    ctx.lineWidth = 3.5
     ctx.strokeStyle = '#fff'
     ctx.stroke()
+    ctx.lineWidth = 1.65
+    ctx.strokeStyle = CURSOR_INK
+    ctx.stroke()
   }
+
+  ctx.beginPath()
+  ctx.arc(0, 0, CURSOR_DOT_RADIUS, 0, 2 * Math.PI)
+  ctx.fillStyle = CURSOR_INK
+  ctx.fill()
+  ctx.lineWidth = 1.3
+  ctx.strokeStyle = '#fff'
+  ctx.stroke()
 }
 
 export function createBoard(canvas, {
@@ -99,12 +106,16 @@ export function createBoard(canvas, {
   getState,
   onChange = () => {},
   onView = () => {},
-  getStylusAction = button => ({ 1: 'click', 2: 'grab', 5: 'erase' })[button],
+  getStylusAction = button => ({ 1: 'pen', 2: 'grab', 5: 'erase' })[button],
   onAction = () => {},
 }) {
   const ctx = canvas.getContext('2d', { alpha: false })
   const window = canvas.ownerDocument.defaultView
   const pointer = createPointer(canvas)
+  const raster = canvas.ownerDocument.createElement('canvas')
+  const rasterContext = raster.getContext('2d', { alpha: false })
+  let rasterView = null
+  let rasterMarks = []
   let pointerAppearance = null
   const patterns = new Map()
   let mode = null
@@ -114,7 +125,80 @@ export function createBoard(canvas, {
   let gesture = null
   let hover = null
   let grabModifier = false
+  let penGrabEndedAt = -Infinity
+  let penTipMustLift = null
   let frame = null
+
+  function setWorldTransform(context, dpi) {
+    context.setTransform(dpi * zoom, 0, 0, dpi * zoom, dpi * offsetX, dpi * offsetY)
+  }
+
+  function clipFixedPage(context) {
+    if (mode !== 'fixed') return
+    context.beginPath()
+    context.rect(0, 0, PAPER_WIDTH, PAPER_HEIGHT)
+    context.clip()
+  }
+
+  function paintPaper(paper, visible, dpi) {
+    rasterContext.setTransform(1, 0, 0, 1, 0, 0)
+    rasterContext.fillStyle = mode === 'fixed' ? '#efede9' : PAPER_BACKGROUND
+    rasterContext.fillRect(0, 0, raster.width, raster.height)
+
+    setWorldTransform(rasterContext, dpi)
+    if (mode === 'fixed') {
+      rasterContext.save()
+      rasterContext.shadowColor = '#34303920'
+      rasterContext.shadowBlur = 14 * dpi
+      rasterContext.shadowOffsetY = 3 * dpi
+      rasterContext.fillStyle = PAPER_BACKGROUND
+      rasterContext.fillRect(0, 0, PAPER_WIDTH, PAPER_HEIGHT)
+      rasterContext.restore()
+    }
+
+    if (paper !== 'blank') {
+      if (!patterns.has(paper)) patterns.set(paper, makePaperPattern(canvas, rasterContext, paper))
+      rasterContext.fillStyle = patterns.get(paper)
+      const { left, top, right, bottom } = mode === 'fixed' ? PAGE_BOUNDS : visible
+      rasterContext.fillRect(left, top, right - left, bottom - top)
+    }
+  }
+
+  function updateRaster(marks, pixelWidth, pixelHeight, dpi, paper) {
+    const view = `${pixelWidth}/${pixelHeight}/${dpi}/${mode}/${paper}/${zoom}/${offsetX}/${offsetY}`
+    const sameView = view === rasterView
+    if (sameView && marks === rasterMarks) return
+
+    // With an unchanged camera, committed marks keep their order and can be extended in place.
+    const appendOnly = sameView && marks.length >= rasterMarks.length
+      && rasterMarks.every((mark, index) => mark === marks[index])
+    const first = appendOnly ? rasterMarks.length : 0
+    rasterView = view
+    rasterMarks = marks
+    if (appendOnly && first === marks.length) return
+
+    const visible = {
+      left: -offsetX / zoom, top: -offsetY / zoom,
+      right: (pixelWidth / dpi - offsetX) / zoom, bottom: (pixelHeight / dpi - offsetY) / zoom,
+    }
+
+    if (!appendOnly) {
+      if (raster.width !== pixelWidth) raster.width = pixelWidth
+      if (raster.height !== pixelHeight) raster.height = pixelHeight
+      paintPaper(paper, visible, dpi)
+    }
+
+    rasterContext.save()
+    setWorldTransform(rasterContext, dpi)
+    clipFixedPage(rasterContext)
+    for (let index = first; index < marks.length; index++) {
+      const mark = marks[index]
+      const { bounds, segments } = markGeometry(mark)
+      if (bounds.right < visible.left || bounds.left > visible.right || bounds.bottom < visible.top || bounds.top > visible.bottom) continue
+      drawMark(rasterContext, mark, segments)
+    }
+    rasterContext.restore()
+  }
 
   function paint() {
     frame = null
@@ -126,45 +210,17 @@ export function createBoard(canvas, {
     if (canvas.width !== pixelWidth) canvas.width = pixelWidth
     if (canvas.height !== pixelHeight) canvas.height = pixelHeight
 
-    const paper = getState().paper
-    const visible = {
-      left: -offsetX / zoom, top: -offsetY / zoom,
-      right: (width - offsetX) / zoom, bottom: (height - offsetY) / zoom,
-    }
+    updateRaster(gesture?.preview ?? drawing.marks, pixelWidth, pixelHeight, dpi, getState().paper)
+    ctx.setTransform(1, 0, 0, 1, 0, 0)
+    ctx.drawImage(raster, 0, 0)
 
-    ctx.setTransform(dpi, 0, 0, dpi, 0, 0)
-    ctx.fillStyle = mode === 'fixed' ? '#efede9' : PAPER_BACKGROUND
-    ctx.fillRect(0, 0, width, height)
-
-    ctx.save()
-    ctx.translate(offsetX, offsetY)
-    ctx.scale(zoom, zoom)
-    if (mode === 'fixed') {
+    if (gesture?.mark && !gesture.waitForTravel) {
       ctx.save()
-      ctx.shadowColor = '#34303920'
-      ctx.shadowBlur = 14 * dpi
-      ctx.shadowOffsetY = 3 * dpi
-      ctx.fillStyle = PAPER_BACKGROUND
-      ctx.fillRect(0, 0, PAPER_WIDTH, PAPER_HEIGHT)
+      setWorldTransform(ctx, dpi)
+      clipFixedPage(ctx)
+      drawMark(ctx, previewMark(gesture))
       ctx.restore()
-      ctx.beginPath()
-      ctx.rect(0, 0, PAPER_WIDTH, PAPER_HEIGHT)
-      ctx.clip()
     }
-
-    if (paper !== 'blank') {
-      if (!patterns.has(paper)) patterns.set(paper, makePaperPattern(canvas, ctx, paper))
-      ctx.fillStyle = patterns.get(paper)
-      const { left, top, right, bottom } = mode === 'fixed' ? PAGE_BOUNDS : visible
-      ctx.fillRect(left, top, right - left, bottom - top)
-    }
-    for (const mark of gesture?.preview ?? drawing.marks) {
-      const { bounds, segments } = markGeometry(mark)
-      if (bounds.right < visible.left || bounds.left > visible.right || bounds.bottom < visible.top || bounds.top > visible.bottom) continue
-      drawMark(ctx, mark, segments)
-    }
-    if (gesture?.mark) drawMark(ctx, previewMark(gesture))
-    ctx.restore()
   }
 
   function updatePointer(rect = canvas.getBoundingClientRect()) {
@@ -177,8 +233,8 @@ export function createBoard(canvas, {
     pointer.hidden = !visible
     if (!visible) return
 
-    const kind = eraser ? 'eraser' : tool === 'hand' ? (gesture ? 'grab' : 'move') : 'target'
-    const radius = eraser ? (gesture?.diameter ?? getState().eraserSize) * zoom / 2 : 5.5
+    const kind = eraser ? 'eraser' : tool === 'hand' ? (gesture ? 'closed-hand' : 'open-hand') : 'dot'
+    const radius = eraser ? (gesture?.diameter ?? getState().eraserSize) * zoom / 2 : CURSOR_DOT_RADIUS
     const dpi = window?.devicePixelRatio || 1
     const appearance = `${kind}/${radius}/${dpi}`
     if (appearance !== pointerAppearance) {
@@ -328,6 +384,10 @@ export function createBoard(canvas, {
     if (canvas.hasPointerCapture(pointerId)) canvas.releasePointerCapture(pointerId)
   }
 
+  function trackTipLift(event) {
+    if (event.pointerId === penTipMustLift && !(event.buttons & BUTTON_MASK[0])) penTipMustLift = null
+  }
+
   function pointerDown(event) {
     if (gesture) return
     syncMode()
@@ -345,15 +405,21 @@ export function createBoard(canvas, {
       }
     }
     if (state.penOnly && event.pointerType !== 'pen' && tool !== 'hand') return
+    if (tool !== 'hand' && event.pointerType === 'pen' && event.pointerId === penTipMustLift) return
     event.preventDefault()
     const position = screenPoint(event)
     const point = worldPoint(position)
     if (mode === 'fixed' && tool !== 'hand' && !insidePage(point)) return
-    gesture = { tool, pointerId: event.pointerId, button: event.button, position, smoothing: state.smoothing }
+    gesture = {
+      tool, pointerId: event.pointerId, pointerType: event.pointerType, button: event.button, position, smoothing: state.smoothing,
+      spaceGrab: tool === 'hand' && state.tool !== 'hand' && grabModifier && event.button === 0,
+      // Some tablet drivers emit a fresh tip contact as the grab button is released.
+      waitForTravel: tool !== 'hand' && event.pointerType === 'pen' && event.timeStamp - penGrabEndedAt < GRAB_RELEASE_MS,
+    }
     if (tool === 'eraser') {
       gesture.diameter = state.eraserSize
       gesture.points = [point]
-      gesture.preview = eraseMarks(drawing.marks, gesture.points, gesture.diameter)
+      if (!gesture.waitForTravel) gesture.preview = eraseMarks(drawing.marks, gesture.points, gesture.diameter)
     } else if (tool !== 'hand') {
       gesture.pressure = tool === 'pen' && event.pointerType === 'pen' && state.pressure !== false
       if (gesture.pressure && event.pressure > 0) point.pressure = event.pressure
@@ -372,6 +438,12 @@ export function createBoard(canvas, {
       return
     }
     const point = worldPoint(position)
+    gesture.moved ||= Math.hypot(position.x - gesture.position.x, position.y - gesture.position.y) >= DELIBERATE_MOVE_PX
+    if (gesture.waitForTravel) {
+      if (!gesture.moved) return
+      gesture.waitForTravel = false
+      if (gesture.tool === 'eraser') gesture.preview = eraseMarks(drawing.marks, gesture.points, gesture.diameter)
+    }
     if (mode === 'fixed') {
       point.x = Math.max(0, Math.min(PAPER_WIDTH, point.x))
       point.y = Math.max(0, Math.min(PAPER_HEIGHT, point.y))
@@ -396,14 +468,17 @@ export function createBoard(canvas, {
 
   function pointerMove(event) {
     if (gesture && gesture.pointerId !== event.pointerId) return
+    trackTipLift(event)
     const rect = canvas.getBoundingClientRect()
     const position = screenPoint(event, rect)
     trackHover(event)
     if (event.pointerType === 'pen' && event.button > 0 && (event.buttons & BUTTON_MASK[event.button])
       && gesture?.button !== event.button) {
       const action = getStylusAction(event.button)
-      if (action && action !== 'click' && action !== 'none') {
-        finishGesture()
+      const keepInking = action === 'pen' && gesture?.mark?.tool === 'pen'
+      if (!keepInking && action && action !== 'click' && action !== 'none') {
+        if (action === 'grab' && gesture?.mark && !gesture.moved) clearGesture()
+        else finishGesture(event.timeStamp, event.buttons)
         pointerDown(event)
         return
       }
@@ -421,18 +496,24 @@ export function createBoard(canvas, {
   }
 
   function pointerUp(event) {
+    trackTipLift(event)
     if (gesture?.pointerId !== event.pointerId) return
     trackHover(event)
     addPoint(event, screenPoint(event))
-    finishGesture()
+    finishGesture(event.timeStamp, event.buttons)
     render()
   }
 
-  function finishGesture() {
+  function finishGesture(timeStamp, buttons) {
     if (!gesture) return
     const finished = gesture
     gesture = null
     release(finished.pointerId)
+    if (finished.tool === 'hand' && finished.pointerType === 'pen') {
+      penGrabEndedAt = timeStamp
+      penTipMustLift = buttons & BUTTON_MASK[0] ? finished.pointerId : null
+    }
+    if (finished.waitForTravel) return
     if (finished.tool === 'eraser') {
       if (drawing.erase(finished.points, finished.diameter)) onChange()
     } else if (finished.mark && (finished.mark.tool === 'pen' || finished.mark.points.length > 1)) {
@@ -457,6 +538,7 @@ export function createBoard(canvas, {
   canvas.addEventListener('pointermove', pointerMove)
   canvas.addEventListener('pointerup', pointerUp)
   canvas.addEventListener('pointercancel', event => {
+    trackTipLift(event)
     if (hover?.pointerId === event.pointerId) clearHover()
     if (gesture?.pointerId === event.pointerId) cancelGesture()
   })
@@ -464,6 +546,7 @@ export function createBoard(canvas, {
     if (gesture?.pointerId === event.pointerId) cancelGesture()
   })
   canvas.addEventListener('pointerenter', event => {
+    trackTipLift(event)
     trackHover(event)
     updatePointer()
   })
@@ -485,6 +568,9 @@ export function createBoard(canvas, {
     fit,
     setGrabModifier(active) {
       grabModifier = active
+      if (!active && gesture?.spaceGrab) {
+        finishGesture(window?.performance?.now() ?? performance.now(), BUTTON_MASK[0])
+      }
       render()
     },
   }

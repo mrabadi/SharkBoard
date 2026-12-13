@@ -1,6 +1,6 @@
 # SharkBoard
 
-A pen-first desktop whiteboard for sketching ideas, handwriting equations, and sharing a canvas in a meeting. New boards open on blank, continuously scrolling paper. The bar above the canvas changes the paper and canvas mode, and the right toolbar holds the drawing tools and brush sizes.
+A pen-first desktop whiteboard for sketching ideas, handwriting equations, and sharing a canvas in a meeting. Blank, continuously scrolling paper fills the window beneath floating menus and drawing tools.
 
 ## Launch
 
@@ -13,8 +13,8 @@ npm start
 
 On x86-64 Linux, build the standalone archive and Ubuntu package with `npm run package:linux`. The files land in `release/` and include Electron.
 
-- **Portable** — extract `sharkboard-0.1.1-linux-x64.tar.gz` and run `./sharkboard` inside the extracted folder. Keep the folder where you want it, then run `./install-user.sh` from that folder to add a launcher and file association for your account.
-- **Ubuntu** — run `sudo apt install ./release/sharkboard_0.1.1_amd64.deb`. Open SharkBoard from your applications menu or double-click a `.sharkboard` file.
+- **Portable** — extract `sharkboard-0.2.0-linux-x64.tar.gz` and run `./sharkboard` inside the extracted folder. Keep the folder where you want it, then run `./install-user.sh` from that folder to add a launcher and file association for your account.
+- **Ubuntu** — run `sudo apt install ./release/sharkboard_0.2.0_amd64.deb`. Open SharkBoard from your applications menu or double-click a `.sharkboard` file.
 
 ## Set up a Wacom Intuos
 
@@ -27,17 +27,23 @@ Set the Intuos ExpressKeys to send these four keystrokes in your Wacom driver or
 | 3 | Ctrl+Alt+3 | Decrease active tool size |
 | 4 | Ctrl+Alt+4 | Increase active tool size |
 
-In SharkBoard's **Settings**, click a tablet shortcut to record the key combination your ExpressKey sends. Set the actions in the adjacent menus. The stylus button mapped to right-click holds the canvas to pan. The middle-click button acts as a primary click. A pen reporting a rear eraser can hold the eraser tool. Set these events independently in **Stylus buttons**.
+Open **Settings** from **Tools** to record each ExpressKey shortcut and choose its action. By default, the primary pen button (middle click) uses **Return to pen** and the secondary button (right click) uses **Hold to grab**. Either button can be assigned **Primary click** to operate menus, buttons, and pickers. Configure the rear eraser separately if your pen has one.
 
 Pressure-sensitive ink starts enabled. Smoothing starts at Off and can be increased under **Settings**. Physical button, pressure, and hover behavior depend on the Intuos model and driver. The automated suite uses simulated pen input.
+
+When upgrading from an earlier release, the previous defaults of **Primary click** for middle click and 4 px pen width migrate to **Return to pen** and 3 px.
 
 On Linux, SharkBoard follows Electron's display backend selection. When comparing stylus or screen-sharing behavior between backends, pass `--ozone-platform=x11` or `--ozone-platform=wayland` to the portable or installed launcher.
 
 ## Work with boards
 
-**File** holds New, Open, Open Recent, Save, Save As, and Export PDF. Save `.sharkboard` to keep the artwork editable. PDF export preserves vector strokes and the selected paper. Continuous boards export across US Letter pages when needed.
+**File** holds New, Open, Open Recent, Save, Save As, and Export PDF. Save `.sharkboard` to keep the artwork editable. PDF export preserves vector strokes and paper, and uses multiple US Letter pages for continuous boards when needed.
 
-Scroll to pan, hold Space and drag to grab, and hold Ctrl or Command while scrolling to zoom. Use `[` and `]` to resize the active pen or eraser. Use **Focus mode** to hide the controls while sharing. The canvas shows a hover ring at the pen or mouse position, sized to the eraser when erasing, and the pen pointer stays visible over the controls.
+**Edit** offers **Copy canvas view** to copy the current canvas view as an image. Both **Clear ink** in **Edit** and the floating **Clear** button ask before clearing the board. **Undo** restores the cleared ink in one step. Use **View** to change the paper and canvas mode, **Tools** to choose a drawing tool, and **Help** for keyboard shortcuts.
+
+Scroll to pan, hold Space and drag to grab, and hold Ctrl or Command while scrolling to zoom. Pen width runs from 1 to 10 px and starts at 3 px. Use `[` and `]` to resize the active pen or eraser. Use **Focus mode** to hide the controls while sharing.
+
+A small dot marks your pen or mouse position on the canvas. The hand cursor closes while grabbing, and the eraser ring shows the active eraser size. The pen cursor also stays visible over controls.
 
 ## Verify
 

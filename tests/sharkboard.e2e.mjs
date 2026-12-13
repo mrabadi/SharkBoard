@@ -61,6 +61,7 @@ async function fileMenu(action) {
 test('starts on blank continuous paper and accepts ink with tablet-style undo and redo', async () => {
   assert.equal(await page.locator('#paper').inputValue(), 'blank');
   assert.equal(await page.locator('#mode').inputValue(), 'continuous');
+  assert.deepEqual(await page.locator('#size-slider').evaluate(slider => [slider.min, slider.max, slider.value]), ['1', '10', '3']);
   assert.equal(await page.locator('#undo').isDisabled(), true);
   await page.locator('#board').hover({position: {x: 180, y: 160}});
   await draw();
@@ -154,10 +155,19 @@ test('pen events keep pressure, remap a side button, and draw colored shapes', a
 
     await pen('mousePressed', 200, 160, 'right', 2);
     assert.equal(await page.locator('#board').getAttribute('data-grabbing'), 'true');
+    assert.equal(await page.locator('canvas[data-board-pointer]').getAttribute('data-kind'), 'closed-hand');
     await pen('mouseMoved', 245, 180, 'none', 2);
     await pen('mouseReleased', 245, 180, 'right', 0);
+    await pen('mousePressed', 245, 180, 'left', 1, 0.25);
+    await pen('mouseReleased', 245, 180, 'left', 0);
     assert.equal(await page.locator('#undo').isDisabled(), true);
     await page.locator('#reset-view').click();
+
+    await page.getByRole('button', {name: 'Eraser', exact: true}).click();
+    await pen('mousePressed', 200, 160, 'middle', 4);
+    await pen('mouseReleased', 200, 160, 'middle', 0);
+    assert.equal(await page.locator('button[data-tool="pen"]').getAttribute('aria-pressed'), 'true');
+    assert.equal(await page.locator('#undo').isDisabled(), true);
 
     await pen('mousePressed', 200, 170, 'left', 1, 0.2);
     await pen('mouseMoved', 240, 175, 'none', 1, 0.9);
@@ -166,6 +176,7 @@ test('pen events keep pressure, remap a side button, and draw colored shapes', a
 
     await page.locator('#settings-toggle').click();
     await page.locator('[data-stylus-button="2"] select').selectOption('undo');
+    await page.locator('[data-stylus-button="1"] select').selectOption('click');
     await page.locator('[data-tablet-key="2"] .binding-trigger').click();
     await page.keyboard.press('F8');
     await page.locator('#settings-close').click();
@@ -283,4 +294,98 @@ test('a hovering pen shows its position on the board and over controls without c
   } finally {
     await cdp.detach();
   }
+});
+
+test('Edit clears ink in one undo step and restores focus when dismissed by keyboard', async () => {
+  await stubDialogs();
+  await fileMenu('new');
+  await page.waitForFunction(() => document.querySelector('#paper').value === 'blank');
+  await page.locator('#settings-toggle').click();
+  await page.locator('#pen-only').uncheck();
+  await page.locator('#settings-close').click();
+  await page.locator('button[data-tool="pen"]').click();
+  await page.locator('#board').hover({position: {x: 180, y: 160}});
+  await draw();
+  await page.waitForFunction(() => !document.querySelector('#undo').disabled, undefined, {timeout: 3000});
+
+  const edit = page.locator('[aria-controls="edit-menu"]');
+  const menu = page.locator('#edit-menu');
+  await edit.focus({timeout: 2500});
+  await page.keyboard.press('ArrowDown');
+  assert.equal(await menu.isVisible(), true);
+  assert.equal(await menu.locator('[data-action="undo"]').evaluate(button => button === document.activeElement), true);
+  await page.keyboard.press('Escape');
+  assert.equal(await menu.isHidden(), true);
+  assert.equal(await edit.evaluate(button => button === document.activeElement), true);
+
+  await edit.click();
+  await menu.locator('[data-action="clear-ink"]').click();
+  await page.locator('#clear-confirm').click();
+  await edit.click();
+  assert.equal(await menu.locator('[data-action="clear-ink"]').isDisabled(), true);
+  await menu.locator('[data-action="undo"]').click();
+  await edit.click();
+  assert.equal(await menu.locator('[data-action="clear-ink"]').isEnabled(), true);
+  await page.keyboard.press('Escape');
+});
+
+test('Edit copies the visible board into the native image clipboard', async () => {
+  const expected = await page.locator('#board').evaluate(canvas => canvas.toDataURL('image/png'));
+  await app.evaluate(({clipboard}) => clipboard.clear());
+  await page.locator('[aria-controls="edit-menu"]').click();
+  await page.locator('#edit-menu [data-action="copy-view"]').click();
+  await page.waitForFunction(() => document.querySelector('#status').textContent === 'Canvas copied', undefined, {timeout: 3000});
+  assert.equal(await app.evaluate(async ({clipboard, nativeImage}, expected) => {
+    const duplicate = nativeImage.createFromDataURL(expected);
+    const [item] = await clipboard.read();
+    const png = await item.getType('image/png');
+    const written = nativeImage.createFromBuffer(Buffer.from(await png.arrayBuffer()));
+    return !written.isEmpty() && duplicate.getBitmap().equals(written.getBitmap());
+  }, expected), true);
+});
+
+test('View and Tools menus control the same paper, canvas mode, and tools as the floating controls', async () => {
+  await page.locator('#view-toggle').click();
+  await page.locator('#view-menu [data-action="paper-dots"]').click();
+  assert.equal(await page.locator('#paper').inputValue(), 'dots');
+  await page.locator('#view-toggle').click();
+  assert.equal(await page.locator('#view-menu [data-action="paper-dots"]').getAttribute('aria-pressed'), 'true');
+  await page.locator('#view-menu [data-action="mode-fixed"]').click();
+  assert.equal(await page.locator('#mode').inputValue(), 'fixed');
+
+  await page.locator('#tools-toggle').click();
+  await page.locator('#tools-menu [data-action="tool-eraser"]').click();
+  assert.equal(await page.locator('button[data-tool="eraser"]').getAttribute('aria-pressed'), 'true');
+
+  await page.locator('#help-toggle').click();
+  await page.locator('#help-menu [data-action="shortcuts"]').click();
+  assert.equal(await page.getByRole('dialog', {name: 'Keyboard shortcuts'}).isVisible(), true);
+  assert.match(await page.locator('#help-content').textContent(), /Copy canvas view/);
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('#help-dialog').isHidden(), true);
+});
+
+test('the floating Clear Canvas button asks for confirmation and preserves ink on Cancel', async () => {
+  await stubDialogs();
+  await fileMenu('new');
+  await page.waitForFunction(() => document.querySelector('#undo').disabled && document.querySelector('#paper').value === 'blank');
+  const clear = page.locator('#clear-canvas');
+  assert.equal(await clear.isDisabled(), true);
+  await page.locator('button[data-tool="pen"]').click();
+  await page.locator('#board').hover({position: {x: 180, y: 160}});
+  await draw();
+
+  await clear.click({timeout: 2500});
+  const confirmation = page.getByRole('dialog', {name: 'Clear canvas?'});
+  assert.equal(await confirmation.isVisible(), true);
+  assert.equal(await page.locator('#clear-cancel').evaluate(button => button === document.activeElement), true);
+  await page.locator('#clear-cancel').click();
+  assert.equal(await confirmation.isHidden(), true);
+  assert.equal(await clear.isEnabled(), true);
+
+  await clear.click();
+  await page.locator('#clear-confirm').click();
+  await page.waitForFunction(() => document.querySelector('#clear-canvas').disabled);
+  await page.keyboard.press('Control+z');
+  assert.equal(await clear.isEnabled(), true);
 });

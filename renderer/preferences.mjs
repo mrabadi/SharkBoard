@@ -4,17 +4,18 @@ export const tabletActions = {
   'zoom-out': 'Zoom out', fit: 'Fit drawing', save: 'Save', none: 'None',
 };
 
-export const stylusActions = {grab: 'Hold to grab', click: 'Primary click', erase: 'Hold to erase', ...tabletActions};
+export const stylusActions = {grab: 'Hold to grab', pen: 'Return to pen', click: 'Primary click', erase: 'Hold to erase', ...tabletActions};
+export const PEN_SIZE = {min: 1, max: 10, default: 3};
 
 const modifierKeys = ['Control', 'Alt', 'Meta', 'Shift', 'AltGraph', 'Fn', 'OS'];
 
 export function createPreferences() {
   return {
-    color: '#24252d', size: 4, eraserSize: 24, smoothing: 0, pressure: true, penOnly: false,
+    version: 1, color: '#24252d', size: PEN_SIZE.default, eraserSize: 24, smoothing: 0, pressure: true, penOnly: false,
     tablet: ['undo', 'redo', 'size-down', 'size-up'].map((action, index) => ({
       shortcut: {key: String(index + 1), ctrl: true, alt: true, meta: false, shift: false}, action,
     })),
-    stylus: {2: 'grab', 1: 'click', 5: 'erase'},
+    stylus: {2: 'grab', 1: 'pen', 5: 'erase'},
   };
 }
 
@@ -47,8 +48,10 @@ export function readPreferences(text) {
   let saved;
   try { saved = JSON.parse(text); } catch { return defaults; }
   if (!saved || typeof saved !== 'object') return defaults;
-  for (const [name, min, max] of [['size', 1, 40], ['eraserSize', 4, 120], ['smoothing', 0, 100]]) {
-    if (Number.isFinite(saved[name])) defaults[name] = Math.round(Math.min(max, Math.max(min, saved[name])));
+  const legacy = saved.version === undefined;
+  for (const [name, min, max] of [['size', PEN_SIZE.min, PEN_SIZE.max], ['eraserSize', 4, 120], ['smoothing', 0, 100]]) {
+    const value = name === 'size' && legacy && saved.size === 4 ? PEN_SIZE.default : saved[name];
+    if (Number.isFinite(value)) defaults[name] = Math.round(Math.min(max, Math.max(min, value)));
   }
   if (/^#[0-9a-f]{6}$/i.test(saved.color)) defaults.color = saved.color.toLowerCase();
   for (const flag of ['pressure', 'penOnly']) {
@@ -64,6 +67,7 @@ export function readPreferences(text) {
   });
   for (const button of Object.keys(defaults.stylus)) {
     const action = saved.stylus?.[button];
+    if (legacy && button === '1' && action === 'click') continue;
     if (Object.hasOwn(stylusActions, action)) defaults.stylus[button] = action;
   }
   return defaults;

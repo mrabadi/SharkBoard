@@ -27,56 +27,118 @@
       <symbol id="i-ellipse" viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="7.5" ry="5.5"/></symbol>
       <symbol id="i-minus" viewBox="0 0 24 24"><path d="M6 12h12"/></symbol>
       <symbol id="i-plus" viewBox="0 0 24 24"><path d="M6 12h12m-6-6v12"/></symbol>
-      <symbol id="i-tooltip" viewBox="0 0 24 24"><rect x="3.5" y="6" width="17" height="12" rx="2"/><path d="M7 10h1m3 0h1m3 0h1m-9 4h10"/></symbol>
       <symbol id="i-fit" viewBox="0 0 24 24"><path d="M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4"/><rect x="8.5" y="8.5" width="7" height="7" rx="1"/></symbol>
       <symbol id="i-focus" viewBox="0 0 24 24"><path d="M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4m-6-8h4m-2-2v4"/></symbol>
       <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11.5 12 5l8 6.5M6.5 10v8a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1v-8m-7 9v-5h3v5"/></symbol>
       <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+      <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3m3 0-.8 12H6.8L6 7m4 4v4m4-4v4"/></symbol>
       <symbol id="i-back" viewBox="0 0 24 24"><path d="M19 12H5m6 6-6-6 6-6"/></symbol>
       <symbol id="i-color" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5"/><path d="M12 4.5v15M4.5 12h15"/></symbol>
     </defs>
   </svg>
 
   <header class="topbar">
-    <div class="app-menu">
+    <div class="command-bar overlay">
       <div class="brand">
-        <img class="brand-icon" src="assets/sharkboard.png" alt="" width="36" height="36">
+        <img class="brand-icon" src="assets/sharkboard.png" alt="" width="32" height="32">
         <span>SharkBoard</span>
       </div>
-      <span class="bar-divider"></span>
-      <div class="menu-anchor">
-        <button class="quiet-button file-toggle" id="file-toggle" type="button" aria-expanded="false" aria-controls="file-menu">
-          File <svg class="icon icon-small" aria-hidden="true"><use href="#i-chevron"/></svg>
-        </button>
-        <div class="popup file-menu" id="file-menu" hidden>
-          <button type="button" data-action="new"><span>New board</span><kbd>Ctrl+N</kbd></button>
-          <button type="button" data-action="open"><span>Open…</span><kbd>Ctrl+O</kbd></button>
-          <button type="button" data-action="open-recent"><span>Open recent</span><svg class="icon icon-small next-icon" aria-hidden="true"><use href="#i-chevron"/></svg></button>
-          <hr>
-          <button type="button" data-action="save"><span>Save</span><kbd>Ctrl+S</kbd></button>
-          <button type="button" data-action="save-as"><span>Save as…</span><kbd>Ctrl+Shift+S</kbd></button>
-          <hr>
-          <button type="button" data-action="export-pdf"><span>Export PDF…</span><kbd>Ctrl+E</kbd></button>
+      <nav class="app-menu" aria-label="Application commands">
+        <div class="menu-anchor">
+          <button class="quiet-button menu-toggle" id="file-toggle" type="button" data-menu-toggle aria-expanded="false" aria-controls="file-menu">File</button>
+          <div class="popup" id="file-menu" data-menu-panel hidden>
+            <button type="button" data-action="new"><span>New board</span><kbd>Ctrl+N</kbd></button>
+            <button type="button" data-action="open"><span>Open…</span><kbd>Ctrl+O</kbd></button>
+            <button type="button" data-action="open-recent"><span>Open recent</span><svg class="icon icon-small next-icon" aria-hidden="true"><use href="#i-chevron"/></svg></button>
+            <hr>
+            <button type="button" data-action="save"><span>Save</span><kbd>Ctrl+S</kbd></button>
+            <button type="button" data-action="save-as"><span>Save as…</span><kbd>Ctrl+Shift+S</kbd></button>
+            <button type="button" data-action="export-pdf"><span>Export PDF…</span><kbd>Ctrl+E</kbd></button>
+            <hr>
+            <button type="button" data-action="close-window"><span>Close window</span><kbd>Ctrl+W</kbd></button>
+          </div>
+          <div class="popup recent-menu" id="recent-menu" data-menu-panel hidden>
+            <button type="button" class="recent-back" data-action="close-recent"><svg class="icon" aria-hidden="true"><use href="#i-back"/></svg><span>Open recent</span></button>
+            <hr>
+            <div id="recent-list"><p class="empty-recent">No recent boards</p></div>
+            <hr>
+            <button type="button" data-action="clear-recent">Clear recent boards</button>
+          </div>
         </div>
-        <div class="popup recent-menu" id="recent-menu" hidden>
-          <button type="button" class="recent-back" data-action="close-recent"><svg class="icon" aria-hidden="true"><use href="#i-back"/></svg><span>Open recent</span></button>
-          <hr>
-          <div id="recent-list"><p class="empty-recent">No recent boards</p></div>
-          <hr>
-          <button type="button" data-action="clear-recent">Clear recent boards</button>
+        <div class="menu-anchor">
+          <button class="quiet-button menu-toggle" id="edit-toggle" type="button" data-menu-toggle aria-expanded="false" aria-controls="edit-menu">Edit</button>
+          <div class="popup" id="edit-menu" data-menu-panel hidden>
+            <button type="button" data-action="undo" disabled><span>Undo</span><kbd>Ctrl+Z</kbd></button>
+            <button type="button" data-action="redo" disabled><span>Redo</span><kbd>Ctrl+Shift+Z</kbd></button>
+            <hr>
+            <button type="button" data-action="copy-view"><span>Copy canvas view</span><kbd>Ctrl+Shift+C</kbd></button>
+            <button type="button" data-action="clear-ink" disabled><span>Clear ink</span></button>
+          </div>
         </div>
+        <div class="menu-anchor">
+          <button class="quiet-button menu-toggle" id="view-toggle" type="button" data-menu-toggle aria-expanded="false" aria-controls="view-menu">View</button>
+          <div class="popup" id="view-menu" data-menu-panel hidden>
+            <button type="button" data-action="zoom-in"><span>Zoom in</span></button>
+            <button type="button" data-action="zoom-out"><span>Zoom out</span></button>
+            <button type="button" data-action="actual-size"><span>Actual size</span></button>
+            <button type="button" data-action="fit"><span>Fit canvas</span></button>
+            <button type="button" data-action="reset-view"><span>Reset view</span></button>
+            <hr>
+            <button type="button" data-action="focus" aria-pressed="false"><span>Focus mode</span><kbd>Ctrl+Shift+F</kbd></button>
+            <button type="button" data-action="fullscreen" aria-pressed="false"><span>Full screen</span><kbd>F11</kbd></button>
+            <hr>
+            <div class="menu-choices" role="group" aria-label="Paper pattern">
+              <button type="button" data-action="paper-blank" aria-pressed="true">Blank</button>
+              <button type="button" data-action="paper-grid" aria-pressed="false">Grid</button>
+              <button type="button" data-action="paper-lines" aria-pressed="false">Lines</button>
+              <button type="button" data-action="paper-dots" aria-pressed="false">Dots</button>
+            </div>
+            <div class="menu-choices" role="group" aria-label="Canvas mode">
+              <button type="button" data-action="mode-continuous" aria-pressed="true">Continuous</button>
+              <button type="button" data-action="mode-fixed" aria-pressed="false">Fixed page</button>
+            </div>
+          </div>
+        </div>
+        <div class="menu-anchor">
+          <button class="quiet-button menu-toggle" id="tools-toggle" type="button" data-menu-toggle aria-expanded="false" aria-controls="tools-menu">Tools</button>
+          <div class="popup" id="tools-menu" data-menu-panel hidden>
+            <button type="button" data-action="tool-pen" aria-pressed="true"><span>Pen</span><kbd>P</kbd></button>
+            <button type="button" data-action="tool-eraser" aria-pressed="false"><span>Eraser</span><kbd>E</kbd></button>
+            <button type="button" data-action="tool-hand" aria-pressed="false"><span>Hand</span><kbd>H</kbd></button>
+            <hr>
+            <button type="button" data-action="tool-line" aria-pressed="false"><span>Line</span><kbd>L</kbd></button>
+            <button type="button" data-action="tool-arrow" aria-pressed="false"><span>Arrow</span><kbd>A</kbd></button>
+            <button type="button" data-action="tool-rectangle" aria-pressed="false"><span>Rectangle</span><kbd>R</kbd></button>
+            <button type="button" data-action="tool-ellipse" aria-pressed="false"><span>Ellipse</span><kbd>O</kbd></button>
+            <hr>
+            <button type="button" data-action="size-up"><span>Increase size</span><kbd>]</kbd></button>
+            <button type="button" data-action="size-down"><span>Decrease size</span><kbd>[</kbd></button>
+            <button type="button" data-action="custom-color"><span>Custom ink color…</span></button>
+            <hr>
+            <button type="button" data-action="settings"><span>Settings…</span></button>
+          </div>
+        </div>
+        <div class="menu-anchor">
+          <button class="quiet-button menu-toggle" id="help-toggle" type="button" data-menu-toggle aria-expanded="false" aria-controls="help-menu">Help</button>
+          <div class="popup" id="help-menu" data-menu-panel hidden>
+            <button type="button" data-action="shortcuts"><span>Keyboard shortcuts</span><kbd>?</kbd></button>
+            <button type="button" data-action="wacom-help"><span>Wacom setup</span></button>
+            <hr>
+            <button type="button" data-action="about"><span>About SharkBoard</span></button>
+          </div>
+        </div>
+      </nav>
+      <div class="document-title">
+        <span id="document-name">Untitled</span>
+        <span id="dirty-indicator" class="dirty-indicator" title="Unsaved changes" aria-label="Unsaved changes" role="img" hidden></span>
       </div>
     </div>
-
-    <div class="document-title">
-      <svg class="icon" aria-hidden="true"><use href="#i-document"/></svg>
-      <span id="document-name">Untitled</span>
-      <span id="dirty-indicator" class="dirty-indicator" title="Unsaved changes" aria-label="Unsaved changes" role="img" hidden></span>
-    </div>
-
-    <div class="top-actions">
+    <div class="top-actions overlay">
       <button class="quiet-button settings-toggle" id="settings-toggle" type="button" aria-haspopup="dialog" aria-label="Settings" title="Settings">
         <svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg><span>Settings</span>
+      </button>
+      <button class="quiet-button focus-toggle" id="focus-toggle" type="button" aria-pressed="false" aria-label="Focus mode" title="Focus mode (Ctrl+Shift+F)">
+        <svg class="icon" aria-hidden="true"><use href="#i-focus"/></svg>
       </button>
       <button class="primary-button export-button" type="button" data-action="export-pdf" aria-label="Export PDF" title="Export PDF (Ctrl+E)">
         <svg class="icon" aria-hidden="true"><use href="#i-export"/></svg><span>Export PDF</span>
@@ -85,108 +147,105 @@
   </header>
 
   <main class="workspace" aria-label="SharkBoard workspace">
-    <section class="board-card" aria-label="Board">
-      <div class="board-toolbar">
-        <div class="board-controls">
-          <div class="history" aria-label="History">
-            <button class="icon-button" id="undo" type="button" aria-label="Undo" title="Undo (Ctrl+Z)" disabled><svg class="icon" aria-hidden="true"><use href="#i-undo"/></svg></button>
-            <button class="icon-button" id="redo" type="button" aria-label="Redo" title="Redo (Ctrl+Shift+Z)" disabled><svg class="icon" aria-hidden="true"><use href="#i-redo"/></svg></button>
-          </div>
-          <span class="bar-divider"></span>
-          <label class="select-chip" title="Paper pattern">
-            <svg class="icon" aria-hidden="true"><use href="#i-document"/></svg>
-            <span class="visually-hidden">Paper pattern</span>
-            <select id="paper">
-              <option value="blank">Blank</option>
-              <option value="grid">Grid</option>
-              <option value="lines">Lines</option>
-              <option value="dots">Dots</option>
-            </select>
-            <svg class="icon icon-small select-chevron" aria-hidden="true"><use href="#i-chevron"/></svg>
-          </label>
-          <label class="select-chip" title="Canvas mode">
-            <svg class="icon" aria-hidden="true"><use href="#i-mode"/></svg>
-            <span class="visually-hidden">Canvas mode</span>
-            <select id="mode">
-              <option value="continuous">Continuous</option>
-              <option value="fixed">Fixed page</option>
-            </select>
-            <svg class="icon icon-small select-chevron" aria-hidden="true"><use href="#i-chevron"/></svg>
-          </label>
-        </div>
-        <button class="quiet-button focus-toggle" id="focus-toggle" type="button" aria-pressed="false" aria-label="Focus mode" title="Focus mode (Ctrl+Shift+F)">
-          <svg class="icon" aria-hidden="true"><use href="#i-focus"/></svg><span>Focus mode</span>
-        </button>
-      </div>
+    <div class="board-surface">
+      <canvas id="board" tabindex="0" aria-label="Drawing canvas" data-tool="pen"></canvas>
+    </div>
 
-      <div class="board-surface">
-        <canvas id="board" tabindex="0" aria-label="Drawing canvas" data-tool="pen"></canvas>
-        <button class="quiet-button focus-exit" id="focus-exit" type="button" aria-label="Exit focus mode" title="Exit focus mode (Esc)">
-          <svg class="icon" aria-hidden="true"><use href="#i-close"/></svg><span>Exit focus mode</span><kbd>Esc</kbd>
-        </button>
+    <div class="board-toolbar overlay">
+      <div class="history" aria-label="History">
+        <button class="icon-button" id="undo" type="button" aria-label="Undo" title="Undo (Ctrl+Z)" disabled><svg class="icon" aria-hidden="true"><use href="#i-undo"/></svg></button>
+        <button class="icon-button" id="redo" type="button" aria-label="Redo" title="Redo (Ctrl+Shift+Z)" disabled><svg class="icon" aria-hidden="true"><use href="#i-redo"/></svg></button>
+        <button class="quiet-button clear-canvas" id="clear-canvas" type="button" data-action="clear-ink" aria-label="Clear canvas" title="Clear canvas" disabled><svg class="icon" aria-hidden="true"><use href="#i-trash"/></svg><span>Clear</span></button>
       </div>
+      <span class="bar-divider" aria-hidden="true"></span>
+      <label class="select-chip" title="Paper pattern">
+        <svg class="icon" aria-hidden="true"><use href="#i-document"/></svg>
+        <span class="visually-hidden">Paper pattern</span>
+        <select id="paper">
+          <option value="blank">Blank</option>
+          <option value="grid">Grid</option>
+          <option value="lines">Lines</option>
+          <option value="dots">Dots</option>
+        </select>
+        <svg class="icon icon-small select-chevron" aria-hidden="true"><use href="#i-chevron"/></svg>
+      </label>
+      <label class="select-chip" title="Canvas mode">
+        <svg class="icon" aria-hidden="true"><use href="#i-mode"/></svg>
+        <span class="visually-hidden">Canvas mode</span>
+        <select id="mode">
+          <option value="continuous">Continuous</option>
+          <option value="fixed">Fixed page</option>
+        </select>
+        <svg class="icon icon-small select-chevron" aria-hidden="true"><use href="#i-chevron"/></svg>
+      </label>
+    </div>
+    <span id="status" role="status" aria-live="polite"></span>
 
-      <footer class="board-footer">
-        <div class="board-info">
-          <span class="canvas-hint"><svg class="icon icon-small" aria-hidden="true"><use href="#i-tooltip"/></svg><span><kbd>Space</kbd> + drag to pan</span></span>
-          <span id="status" role="status" aria-live="polite"></span>
-        </div>
-        <div class="zoom" aria-label="Canvas navigation">
-          <button class="icon-button" id="zoom-out" type="button" aria-label="Zoom out" title="Zoom out"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg></button>
-          <button class="zoom-value" id="zoom-value" type="button" aria-label="Reset zoom" title="Reset zoom">100%</button>
-          <button class="icon-button" id="zoom-in" type="button" aria-label="Zoom in" title="Zoom in"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></button>
-          <span class="bar-divider"></span>
-          <button class="icon-button" id="fit" type="button" aria-label="Fit canvas" title="Fit canvas"><svg class="icon" aria-hidden="true"><use href="#i-fit"/></svg></button>
-          <button class="icon-button" id="reset-view" type="button" aria-label="Reset view" title="Reset view"><svg class="icon" aria-hidden="true"><use href="#i-home"/></svg></button>
-        </div>
-      </footer>
-    </section>
+    <div class="zoom overlay" aria-label="Canvas navigation">
+      <button class="icon-button" id="zoom-out" type="button" aria-label="Zoom out" title="Zoom out"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg></button>
+      <button class="zoom-value" id="zoom-value" type="button" aria-label="Reset zoom" title="Reset zoom">100%</button>
+      <button class="icon-button" id="zoom-in" type="button" aria-label="Zoom in" title="Zoom in"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></button>
+      <span class="bar-divider" aria-hidden="true"></span>
+      <button class="icon-button" id="fit" type="button" aria-label="Fit canvas" title="Fit canvas"><svg class="icon" aria-hidden="true"><use href="#i-fit"/></svg></button>
+      <button class="icon-button" id="reset-view" type="button" aria-label="Reset view" title="Reset view"><svg class="icon" aria-hidden="true"><use href="#i-home"/></svg></button>
+    </div>
 
-    <aside class="tools-panel" aria-label="Drawing tools">
-      <div class="panel-section">
-        <h2>Tools</h2>
-        <div class="main-tools">
-          <button class="tool-button" type="button" data-tool="pen" aria-pressed="true" aria-label="Pen" title="Pen (P)"><svg class="icon" aria-hidden="true"><use href="#i-pen"/></svg><span>Pen</span></button>
-          <button class="tool-button" type="button" data-tool="eraser" aria-pressed="false" aria-label="Eraser" title="Eraser (E)"><svg class="icon" aria-hidden="true"><use href="#i-eraser"/></svg><span>Eraser</span></button>
-          <button class="tool-button" type="button" data-tool="hand" aria-pressed="false" aria-label="Hand" title="Hand (H)"><svg class="icon" aria-hidden="true"><use href="#i-hand"/></svg><span>Hand</span></button>
-        </div>
+    <aside class="tools-panel overlay" aria-label="Drawing tools">
+      <div class="panel-section main-tools" role="group" aria-label="Ink and navigation tools">
+        <button class="tool-button" type="button" data-tool="pen" aria-pressed="true" aria-label="Pen" title="Pen (P)"><svg class="icon" aria-hidden="true"><use href="#i-pen"/></svg><span>Pen</span></button>
+        <button class="tool-button" type="button" data-tool="eraser" aria-pressed="false" aria-label="Eraser" title="Eraser (E)"><svg class="icon" aria-hidden="true"><use href="#i-eraser"/></svg><span>Eraser</span></button>
+        <button class="tool-button" type="button" data-tool="hand" aria-pressed="false" aria-label="Hand" title="Hand (H)"><svg class="icon" aria-hidden="true"><use href="#i-hand"/></svg><span>Hand</span></button>
       </div>
-      <div class="panel-section">
-        <h2>Shapes</h2>
-        <div class="shape-tools">
-          <button class="tool-button" type="button" data-tool="line" aria-pressed="false" aria-label="Line" title="Line (L)"><svg class="icon" aria-hidden="true"><use href="#i-line"/></svg></button>
-          <button class="tool-button" type="button" data-tool="arrow" aria-pressed="false" aria-label="Arrow" title="Arrow (A)"><svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></button>
-          <button class="tool-button" type="button" data-tool="rectangle" aria-pressed="false" aria-label="Rectangle" title="Rectangle (R)"><svg class="icon" aria-hidden="true"><use href="#i-rectangle"/></svg></button>
-          <button class="tool-button" type="button" data-tool="ellipse" aria-pressed="false" aria-label="Ellipse" title="Ellipse (O)"><svg class="icon" aria-hidden="true"><use href="#i-ellipse"/></svg></button>
-        </div>
+      <div class="panel-section shape-tools" role="group" aria-label="Shapes">
+        <button class="tool-button" type="button" data-tool="line" aria-pressed="false" aria-label="Line" title="Line (L)"><svg class="icon" aria-hidden="true"><use href="#i-line"/></svg></button>
+        <button class="tool-button" type="button" data-tool="arrow" aria-pressed="false" aria-label="Arrow" title="Arrow (A)"><svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></button>
+        <button class="tool-button" type="button" data-tool="rectangle" aria-pressed="false" aria-label="Rectangle" title="Rectangle (R)"><svg class="icon" aria-hidden="true"><use href="#i-rectangle"/></svg></button>
+        <button class="tool-button" type="button" data-tool="ellipse" aria-pressed="false" aria-label="Ellipse" title="Ellipse (O)"><svg class="icon" aria-hidden="true"><use href="#i-ellipse"/></svg></button>
       </div>
-      <div class="panel-section ink-section">
-        <h2>Ink color</h2>
-        <div class="palette" aria-label="Ink colors">
-          <button class="swatch" type="button" data-color="#24252d" aria-pressed="true" aria-label="Graphite" title="Graphite"></button>
-          <button class="swatch" type="button" data-color="#d44f45" aria-pressed="false" aria-label="Coral" title="Coral"></button>
-          <button class="swatch" type="button" data-color="#365fbc" aria-pressed="false" aria-label="Blue" title="Blue"></button>
-          <button class="swatch" type="button" data-color="#328065" aria-pressed="false" aria-label="Green" title="Green"></button>
-          <button class="swatch" type="button" data-color="#bf791d" aria-pressed="false" aria-label="Ochre" title="Ochre"></button>
-          <label class="custom-color" title="Custom ink color">
-            <svg class="icon" aria-hidden="true"><use href="#i-color"/></svg>
-            <input id="color-picker" type="color" value="#24252d" aria-label="Custom ink color">
-          </label>
-        </div>
+      <div class="panel-section palette" role="group" aria-label="Ink colors">
+        <button class="swatch" type="button" data-color="#24252d" aria-pressed="true" aria-label="Graphite" title="Graphite"></button>
+        <button class="swatch" type="button" data-color="#d44f45" aria-pressed="false" aria-label="Coral" title="Coral"></button>
+        <button class="swatch" type="button" data-color="#365fbc" aria-pressed="false" aria-label="Blue" title="Blue"></button>
+        <button class="swatch" type="button" data-color="#328065" aria-pressed="false" aria-label="Green" title="Green"></button>
+        <button class="swatch" type="button" data-color="#bf791d" aria-pressed="false" aria-label="Ochre" title="Ochre"></button>
+        <label class="custom-color" title="Custom ink color">
+          <svg class="icon" aria-hidden="true"><use href="#i-color"/></svg>
+          <input id="color-picker" type="color" value="#24252d" aria-label="Custom ink color">
+        </label>
       </div>
       <div class="panel-section size-section">
         <div class="field-heading">
           <label id="size-label" for="size-slider">Stroke width</label>
-          <output id="size-value" for="size-slider">4 px</output>
+          <output id="size-value" for="size-slider">3 px</output>
         </div>
         <div class="size-controls">
           <button class="icon-button" id="size-decrease" type="button" aria-label="Decrease size" title="Decrease size ([)"><svg class="icon icon-small" aria-hidden="true"><use href="#i-minus"/></svg></button>
-          <input id="size-slider" type="range" min="1" max="40" step="1" value="4">
+          <input id="size-slider" type="range" min="1" max="10" step="1" value="3">
           <button class="icon-button" id="size-increase" type="button" aria-label="Increase size" title="Increase size (])"><svg class="icon icon-small" aria-hidden="true"><use href="#i-plus"/></svg></button>
         </div>
       </div>
     </aside>
+    <button class="quiet-button focus-exit overlay" id="focus-exit" type="button" aria-label="Exit focus mode" title="Exit focus mode (Esc)">
+      <svg class="icon" aria-hidden="true"><use href="#i-close"/></svg><span>Exit focus mode</span><kbd>Esc</kbd>
+    </button>
   </main>
+
+  <dialog class="settings-dialog help-dialog" id="clear-dialog" aria-labelledby="clear-title" aria-describedby="clear-description">
+    <div class="settings-header"><h2 id="clear-title">Clear canvas?</h2></div>
+    <div class="help-content"><p id="clear-description">This removes all ink from the current board. You can undo it.</p></div>
+    <form class="settings-footer confirmation-actions" method="dialog">
+      <button class="quiet-button" id="clear-cancel" type="submit" value="cancel" autofocus>Cancel</button>
+      <button class="primary-button" id="clear-confirm" type="submit" value="clear">Clear canvas</button>
+    </form>
+  </dialog>
+
+  <dialog class="settings-dialog help-dialog" id="help-dialog" aria-labelledby="help-title">
+    <div class="settings-header">
+      <h2 id="help-title"></h2>
+      <button class="icon-button" id="help-close" type="button" aria-label="Close help" title="Close help"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="help-content" id="help-content"></div>
+  </dialog>
 
   <dialog class="settings-dialog" id="settings-dialog" aria-labelledby="settings-title">
     <div class="settings-header">
@@ -221,10 +280,10 @@
       </section>
       <section aria-labelledby="stylus-settings-title">
         <h3 id="stylus-settings-title">Stylus buttons</h3>
-        <p class="section-help">Set your pen buttons to right click and middle click in your Wacom tablet settings to use these actions.</p>
+        <p class="section-help">In your Wacom tablet settings, map the primary button to middle click and the secondary button to right click.</p>
         <div class="bindings" id="stylus-bindings">
-          <div class="binding-row" data-stylus-button="2"><span>Right click</span><select class="binding-action" aria-label="Right click action"></select></div>
-          <div class="binding-row" data-stylus-button="1"><span>Middle click</span><select class="binding-action" aria-label="Middle click action"></select></div>
+          <div class="binding-row" data-stylus-button="1"><span>Primary button <small>(middle click)</small></span><select class="binding-action" aria-label="Primary stylus button action"></select></div>
+          <div class="binding-row" data-stylus-button="2"><span>Secondary button <small>(right click)</small></span><select class="binding-action" aria-label="Secondary stylus button action"></select></div>
           <div class="binding-row" data-stylus-button="5"><span>Eraser end <small>(if available)</small></span><select class="binding-action" aria-label="Eraser end action"></select></div>
         </div>
       </section>
