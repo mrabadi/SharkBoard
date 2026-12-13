@@ -246,3 +246,41 @@ test('canceling the native close prompt keeps unsaved changes in the window', as
   assert.equal(prompts, 1);
   assert.equal(await page.locator('#paper').inputValue(), 'grid');
 });
+
+test('a hovering pen shows its position on the board and over controls without creating ink', async () => {
+  const cdp = await page.context().newCDPSession(page);
+  const tool = page.getByRole('button', {name: 'Rectangle', exact: true});
+  const board = page.locator('#board');
+  const boardBox = await board.boundingBox();
+  const boardPointer = page.locator('canvas[data-board-pointer]');
+  const control = await tool.boundingBox();
+  const x = Math.round(control.x + control.width / 2);
+  const y = Math.round(control.y + control.height / 2);
+  const selected = await tool.getAttribute('aria-pressed');
+  try {
+    const undoDisabled = await page.locator('#undo').isDisabled();
+    await cdp.send('Input.dispatchMouseEvent', {
+      type: 'mouseMoved', pointerType: 'pen', x: boardBox.x + 160, y: boardBox.y + 140,
+    });
+    assert.equal(await boardPointer.isVisible(), true);
+    assert.equal(await board.evaluate(canvas => getComputedStyle(canvas).cursor), 'none');
+    assert.equal(await boardPointer.evaluate(canvas => {
+      const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+      return pixels.some((value, index) => index % 4 === 3 && value === 255);
+    }), true);
+    assert.equal(await page.locator('#undo').isDisabled(), undoDisabled);
+
+    await cdp.send('Input.dispatchMouseEvent', {type: 'mouseMoved', pointerType: 'pen', x, y});
+    assert.equal(await boardPointer.isHidden(), true);
+    const marker = page.locator('.pen-ui-cursor');
+    assert.equal(await marker.isVisible(), true);
+    const rect = await marker.boundingBox();
+    assert.equal(Math.round(rect.x + rect.width / 2), x);
+    assert.equal(Math.round(rect.y + rect.height / 2), y);
+    assert.equal(await tool.getAttribute('aria-pressed'), selected);
+    await page.mouse.move(x - 1, y - 1);
+    assert.equal(await marker.isHidden(), true);
+  } finally {
+    await cdp.detach();
+  }
+});

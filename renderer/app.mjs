@@ -5,6 +5,10 @@ import {createPreferences, formatShortcut, readPreferences, shortcutAction, shor
 
 const $ = id => document.getElementById(id);
 const canvas = $('board');
+const settings = $('settings-dialog');
+const penCursor = Object.assign(document.createElement('div'), {className: 'pen-ui-cursor', hidden: true});
+penCursor.setAttribute('aria-hidden', 'true');
+document.body.append(penCursor);
 const files = window.sharkboard;
 const drawing = createDrawing();
 const preferenceKey = 'sharkboard.preferences';
@@ -198,7 +202,7 @@ function updateSettings() {
 }
 
 function initSettings() {
-  const dialog = $('settings-dialog');
+  const dialog = settings;
   for (const [selector, actions, setAction] of [
     ['[data-tablet-key]', tabletActions, (row, value) => { preferences.tablet[Number(row.dataset.tabletKey) - 1].action = value; }],
     ['[data-stylus-button]', stylusActions, (row, value) => { preferences.stylus[row.dataset.stylusButton] = value; }],
@@ -261,6 +265,27 @@ function closeFileMenu() {
   $('recent-menu').hidden = true;
   $('file-toggle').setAttribute('aria-expanded', 'false');
   recentVersion++;
+}
+
+function hidePenCursor() {
+  if (penCursor.hidden) return;
+  penCursor.hidden = true;
+  document.body.removeAttribute('data-pen-ui-cursor');
+}
+
+function movePenCursor(event) {
+  if (event.pointerType !== 'pen' || event.target === canvas) {
+    hidePenCursor();
+    return;
+  }
+  const parent = settings.open ? settings : document.body;
+  if (penCursor.parentElement !== parent) parent.append(penCursor);
+  penCursor.style.left = `${event.clientX}px`;
+  penCursor.style.top = `${event.clientY}px`;
+  if (penCursor.hidden) {
+    penCursor.hidden = false;
+    document.body.setAttribute('data-pen-ui-cursor', '');
+  }
 }
 
 async function showRecent() {
@@ -340,6 +365,7 @@ $('file-toggle').addEventListener('click', () => {
   }
 });
 document.addEventListener('pointerdown', event => {
+  movePenCursor(event);
   if (!event.target.closest('#file-toggle, #file-menu, #recent-menu')) closeFileMenu();
   if (event.pointerType !== 'pen' || event.target === canvas || preferences.stylus[event.button] !== 'click') return;
   const target = event.target.closest('button, select, input[type="color"], input[type="checkbox"]');
@@ -359,7 +385,11 @@ document.addEventListener('pointerup', event => {
 });
 document.addEventListener('pointercancel', event => {
   if (penControl?.pointerId === event.pointerId) penControl = undefined;
+  if (event.pointerType === 'pen') hidePenCursor();
 });
+document.addEventListener('pointermove', movePenCursor);
+document.documentElement.addEventListener('pointerleave', hidePenCursor);
+settings.addEventListener('close', hidePenCursor);
 $('color-picker').addEventListener('input', event => chooseColor(event.target.value));
 $('size-slider').addEventListener('input', event => changeSize(Number(event.target.value)));
 $('paper').addEventListener('change', event => { paper = event.target.value; updateDocument(); board.render(); });
@@ -413,7 +443,7 @@ document.addEventListener('keydown', event => {
   }
 });
 document.addEventListener('keyup', event => { if (event.key === ' ') board.setGrabModifier(false); });
-window.addEventListener('blur', () => { penControl = undefined; board.setGrabModifier(false); });
+window.addEventListener('blur', () => { penControl = undefined; hidePenCursor(); board.setGrabModifier(false); });
 
 initSettings();
 updateToolControls();

@@ -34,6 +34,66 @@ function makePaperPattern(canvas, ctx, paper) {
 }
 
 
+function createPointer(canvas) {
+  const pointer = canvas.ownerDocument.createElement('canvas')
+  pointer.dataset.boardPointer = ''
+  pointer.setAttribute('aria-hidden', 'true')
+  pointer.hidden = true
+  Object.assign(pointer.style, { position: 'absolute', left: '0', top: '0', pointerEvents: 'none' })
+  canvas.after(pointer)
+  return pointer
+}
+
+function drawPointer(pointer, kind, radius, dpi) {
+  const side = Math.max(32, Math.ceil(2 * (radius + 4)))
+  const center = side / 2
+  pointer.width = pointer.height = Math.round(side * dpi)
+  pointer.style.width = pointer.style.height = `${side}px`
+  pointer.dataset.kind = kind
+  const ctx = pointer.getContext('2d')
+  ctx.setTransform(dpi, 0, 0, dpi, center * dpi, center * dpi)
+  ctx.lineCap = ctx.lineJoin = 'round'
+  ctx.beginPath()
+
+  if (kind === 'move' || kind === 'grab') {
+    const tip = kind === 'grab' ? 7 : 10
+    for (let axis = 0; axis < 4; axis++) {
+      ctx.moveTo(0, 0)
+      ctx.lineTo(0, tip)
+      ctx.moveTo(-3, tip - 3)
+      ctx.lineTo(0, tip)
+      ctx.lineTo(3, tip - 3)
+      ctx.rotate(Math.PI / 2)
+    }
+  } else {
+    ctx.arc(0, 0, radius, 0, 2 * Math.PI)
+    if (kind === 'target') {
+      for (let axis = 0; axis < 4; axis++) {
+        ctx.moveTo(0, 8)
+        ctx.lineTo(0, 12)
+        ctx.rotate(Math.PI / 2)
+      }
+    }
+  }
+
+  ctx.lineWidth = 4
+  ctx.strokeStyle = '#fff'
+  ctx.stroke()
+  ctx.lineWidth = 1.65
+  ctx.strokeStyle = '#25232a'
+  ctx.stroke()
+
+  if (kind !== 'move' && kind !== 'grab') {
+    ctx.beginPath()
+    ctx.arc(0, 0, 1.4, 0, 2 * Math.PI)
+    ctx.fillStyle = '#25232a'
+    ctx.fill()
+    ctx.lineWidth = 1.1
+    ctx.strokeStyle = '#fff'
+    ctx.stroke()
+  }
+}
+
 export function createBoard(canvas, {
   drawing,
   getState,
@@ -44,6 +104,8 @@ export function createBoard(canvas, {
 }) {
   const ctx = canvas.getContext('2d', { alpha: false })
   const window = canvas.ownerDocument.defaultView
+  const pointer = createPointer(canvas)
+  let pointerAppearance = null
   const patterns = new Map()
   let mode = null
   let zoom = 1
@@ -102,18 +164,37 @@ export function createBoard(canvas, {
       drawMark(ctx, mark, segments)
     }
     if (gesture?.mark) drawMark(ctx, previewMark(gesture))
-    if (canvas.dataset.eraserCursor === 'true') {
-      const { x, y } = worldPoint(hover)
-      const diameter = gesture?.diameter ?? getState().eraserSize
-      ctx.beginPath()
-      ctx.arc(x, y, diameter / 2, 0, Math.PI * 2)
-      ctx.fillStyle = '#ffffff80'
-      ctx.fill()
-      ctx.strokeStyle = '#3e495e'
-      ctx.lineWidth = 1.35 / zoom
-      ctx.stroke()
-    }
     ctx.restore()
+  }
+
+  function updatePointer(rect = canvas.getBoundingClientRect()) {
+    const tool = canvas.dataset.tool
+    const point = hover ? screenPoint(hover, rect) : null
+    const visible = Boolean(point && point.x >= 0 && point.y >= 0 && point.x < rect.width && point.y < rect.height)
+    const eraser = visible && tool === 'eraser' && (mode !== 'fixed' || insidePage(worldPoint(point)))
+    canvas.dataset.cursorVisible = String(visible)
+    canvas.dataset.eraserCursor = String(eraser)
+    pointer.hidden = !visible
+    if (!visible) return
+
+    const kind = eraser ? 'eraser' : tool === 'hand' ? (gesture ? 'grab' : 'move') : 'target'
+    const radius = eraser ? (gesture?.diameter ?? getState().eraserSize) * zoom / 2 : 5.5
+    const dpi = window?.devicePixelRatio || 1
+    const appearance = `${kind}/${radius}/${dpi}`
+    if (appearance !== pointerAppearance) {
+      drawPointer(pointer, kind, radius, dpi)
+      pointerAppearance = appearance
+    }
+    pointer.style.transform = `translate(${point.x}px, ${point.y}px) translate(-50%, -50%)`
+  }
+
+  function trackHover(event) {
+    hover = event.pointerType === 'touch' ? null : event
+  }
+
+  function clearHover() {
+    hover = null
+    updatePointer()
   }
 
   function render() {
@@ -121,8 +202,8 @@ export function createBoard(canvas, {
     canvas.dataset.mode = mode
     const tool = gesture?.tool ?? (grabModifier ? 'hand' : getState().tool)
     canvas.dataset.tool = tool
-    canvas.dataset.eraserCursor = String(Boolean(tool === 'eraser' && hover && (mode !== 'fixed' || insidePage(worldPoint(hover)))))
     canvas.dataset.grabbing = String(gesture?.tool === 'hand')
+    updatePointer()
     if (frame !== null) return
     if (window?.requestAnimationFrame) frame = window.requestAnimationFrame(paint)
     else paint()
@@ -278,7 +359,7 @@ export function createBoard(canvas, {
       if (gesture.pressure && event.pressure > 0) point.pressure = event.pressure
       gesture.mark = { tool, color: state.color, size: state.size, points: [point] }
     }
-    hover = position
+    trackHover(event)
     capture(event)
     render()
   }
@@ -316,7 +397,8 @@ export function createBoard(canvas, {
   function pointerMove(event) {
     if (gesture && gesture.pointerId !== event.pointerId) return
     const rect = canvas.getBoundingClientRect()
-    hover = screenPoint(event, rect)
+    const position = screenPoint(event, rect)
+    trackHover(event)
     if (event.pointerType === 'pen' && event.button > 0 && (event.buttons & BUTTON_MASK[event.button])
       && gesture?.button !== event.button) {
       const action = getStylusAction(event.button)
@@ -332,15 +414,16 @@ export function createBoard(canvas, {
         return
       }
       for (const sample of event.getCoalescedEvents?.() ?? []) addPoint(sample, screenPoint(sample, rect))
-      addPoint(event, hover)
+      addPoint(event, position)
     }
-    if (gesture || canvas.dataset.tool === 'eraser') render()
+    if (gesture) render()
+    else updatePointer(rect)
   }
 
   function pointerUp(event) {
     if (gesture?.pointerId !== event.pointerId) return
-    hover = screenPoint(event)
-    addPoint(event, hover)
+    trackHover(event)
+    addPoint(event, screenPoint(event))
     finishGesture()
     render()
   }
@@ -374,15 +457,18 @@ export function createBoard(canvas, {
   canvas.addEventListener('pointermove', pointerMove)
   canvas.addEventListener('pointerup', pointerUp)
   canvas.addEventListener('pointercancel', event => {
+    if (hover?.pointerId === event.pointerId) clearHover()
     if (gesture?.pointerId === event.pointerId) cancelGesture()
   })
   canvas.addEventListener('lostpointercapture', event => {
     if (gesture?.pointerId === event.pointerId) cancelGesture()
   })
-  canvas.addEventListener('pointerleave', () => {
-    hover = null
-    render()
+  canvas.addEventListener('pointerenter', event => {
+    trackHover(event)
+    updatePointer()
   })
+  canvas.addEventListener('pointerleave', clearHover)
+  window?.addEventListener?.('blur', clearHover)
   canvas.addEventListener('contextmenu', event => event.preventDefault())
   canvas.addEventListener('wheel', wheel, { passive: false })
   const resize = window?.ResizeObserver ? new window.ResizeObserver(render) : null

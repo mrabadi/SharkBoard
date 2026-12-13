@@ -13,8 +13,8 @@ npm start
 
 On x86-64 Linux, build the standalone archive and Ubuntu package with `npm run package:linux`. The files land in `release/` and include Electron.
 
-- **Portable** — extract `sharkboard-0.1.0-linux-x64.tar.gz` and run `./sharkboard` inside the extracted folder. Keep the folder where you want it, then run `./install-user.sh` from that folder to add a launcher and file association for your account.
-- **Ubuntu** — run `sudo apt install ./release/sharkboard_0.1.0_amd64.deb`. Open SharkBoard from your applications menu or double-click a `.sharkboard` file.
+- **Portable** — extract `sharkboard-0.1.1-linux-x64.tar.gz` and run `./sharkboard` inside the extracted folder. Keep the folder where you want it, then run `./install-user.sh` from that folder to add a launcher and file association for your account.
+- **Ubuntu** — run `sudo apt install ./release/sharkboard_0.1.1_amd64.deb`. Open SharkBoard from your applications menu or double-click a `.sharkboard` file.
 
 ## Set up a Wacom Intuos
 
@@ -37,7 +37,7 @@ On Linux, SharkBoard follows Electron's display backend selection. When comparin
 
 **File** holds New, Open, Open Recent, Save, Save As, and Export PDF. Save `.sharkboard` to keep the artwork editable. PDF export preserves vector strokes and the selected paper. Continuous boards export across US Letter pages when needed.
 
-Scroll to pan, hold Space and drag to grab, and hold Ctrl or Command while scrolling to zoom. Use `[` and `]` to resize the active pen or eraser. Use **Focus mode** to hide the controls while sharing.
+Scroll to pan, hold Space and drag to grab, and hold Ctrl or Command while scrolling to zoom. Use `[` and `]` to resize the active pen or eraser. Use **Focus mode** to hide the controls while sharing. The canvas shows a hover ring at the pen or mouse position, sized to the eraser when erasing, and the pen pointer stays visible over the controls.
 
 ## Verify
 

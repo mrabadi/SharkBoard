@@ -40,8 +40,7 @@ button svg { pointer-events: none; }
 .app-menu, .brand, .top-actions { display: flex; align-items: center; }
 .app-menu { gap: 13px; }
 .brand { gap: 8px; flex-shrink: 0; font-size: 18px; font-weight: 750; letter-spacing: -.065em; }
-.brand-icon { width: 36px; height: 36px; display: grid; place-items: center; background: #f9e9e4; border: 1px solid #f1ded7; border-radius: 10px; }
-.brand-icon img { display: block; }
+.brand-icon { display: block; width: 36px; height: 36px; object-fit: contain; }
 .bar-divider { flex: none; width: 1px; height: 23px; background: var(--line); }
 .quiet-button, .primary-button, .icon-button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; background: transparent; border: 1px solid transparent; border-radius: 7px; }
 .quiet-button { min-height: 34px; padding: 0 9px; white-space: nowrap; }
@@ -98,7 +97,10 @@ button svg { pointer-events: none; }
 #board:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 #board[data-tool='hand'] { cursor: grab; }
 #board[data-grabbing='true'] { cursor: grabbing; }
-#board[data-eraser-cursor='true'] { cursor: none; }
+#board[data-cursor-visible='true'] { cursor: none; }
+.pen-ui-cursor { position: fixed; z-index: 10; display: grid; place-items: center; width: 13px; height: 13px; transform: translate(-50%, -50%); pointer-events: none; border: 1.5px solid #231c21; border-radius: 50%; box-shadow: 0 0 0 1px white; }
+.pen-ui-cursor::after { content: ''; width: 2px; height: 2px; border-radius: 50%; background: #231c21; box-shadow: 0 0 0 1px white; }
+body[data-pen-ui-cursor], body[data-pen-ui-cursor] * { cursor: none !important; }
 .board-info { gap: 12px; padding-inline: 4px; min-width: 0; }
 .canvas-hint { gap: 6px; color: var(--muted); font-size: 11px; white-space: nowrap; }
 .canvas-hint kbd { padding: 1px 4px; border: 1px solid var(--line); border-radius: 3px; color: #5e554d; font: inherit; }
@@ -218,7 +220,6 @@ input[type='range'] { width: 100%; min-width: 0; margin: 0; accent-color: var(--
   body { grid-template-rows: 49px minmax(0, 1fr); }
   .brand { font-size: 16px; }
   .brand-icon { width: 32px; height: 32px; }
-  .brand-icon img { width: 29px; height: 29px; }
   .app-menu .bar-divider, .document-title .icon { display: none; }
   .popup { left: auto; right: 0; }
   .export-button { min-height: 32px; padding-inline: 7px; font-size: 11px; }

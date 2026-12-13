@@ -11,6 +11,7 @@ class FakeCanvas extends EventTarget {
   ownerDocument = { defaultView: { devicePixelRatio: 1 }, createElement: () => new FakeCanvas() }
   calls = []
   dataset = {}
+  style = {}
   captures = new Set()
 
   getBoundingClientRect() {
@@ -25,6 +26,9 @@ class FakeCanvas extends EventTarget {
       }),
     })
   }
+
+  after(element) { this.pointerLayer = element }
+  setAttribute() {}
 
   setPointerCapture(id) { this.captures.add(id) }
   hasPointerCapture(id) { return this.captures.has(id) }
@@ -231,7 +235,8 @@ test('the configured stylus eraser previews a sized circle and removes ink on re
   canvas.pointer('pointermove', 32, 20, { button: -1, buttons: 32 })
 
   assert.equal(canvas.dataset.eraserCursor, 'true')
-  assert.ok(canvas.calls.some(([method, x, y, radius]) => method === 'arc' && x === 32 && y === 20 && radius === 11))
+  assert.match(canvas.pointerLayer.style.transform, /32px, 20px/)
+  assert.ok(canvas.pointerLayer.calls.some(([method, x, y, radius]) => method === 'arc' && x === 0 && y === 0 && radius === 11))
   assert.deepEqual(drawing.marks, [hit, miss])
   const sinceFrame = canvas.calls.findLastIndex(([method]) => method === 'setTransform')
   assert.deepEqual(canvas.calls.slice(sinceFrame).filter(([method]) => method === 'moveTo').map(([, x]) => x), [80])
@@ -288,4 +293,29 @@ test('a barrel-button grab takes over cleanly when pressed with the stylus tip d
   canvas.pointer('pointerdown', 75, 50)
   canvas.pointer('pointerup', 75, 50, { buttons: 0 })
   assert.deepEqual(drawing.marks[1].points[0], { x: 35, y: 40, pressure: 0.4 })
+})
+
+test('pen and mouse hover show a precise pointer without touching or repainting the drawing', () => {
+  const { canvas, drawing, state, board } = testBoard()
+  const frames = canvas.calls.length
+  canvas.pointer('pointerenter', 41, 73, { button: -1, buttons: 0, pressure: 0 })
+  assert.equal(canvas.dataset.cursorVisible, 'true')
+  assert.equal(canvas.pointerLayer.hidden, false)
+  assert.match(canvas.pointerLayer.style.transform, /41px, 73px/)
+
+  canvas.pointer('pointermove', 164, 205, { button: -1, buttons: 0, pressure: 0 })
+  assert.match(canvas.pointerLayer.style.transform, /164px, 205px/)
+  assert.equal(canvas.calls.length, frames)
+  assert.equal(drawing.marks.length, 0)
+
+  state.mode = 'fixed'
+  state.tool = 'rectangle'
+  board.render()
+  canvas.pointer('pointermove', 5, 10, { pointerType: 'mouse', button: -1, buttons: 0 })
+  assert.equal(canvas.dataset.cursorVisible, 'true')
+  assert.match(canvas.pointerLayer.style.transform, /5px, 10px/)
+
+  canvas.pointer('pointerleave', 0, 0, { pointerType: 'mouse', button: -1, buttons: 0 })
+  assert.equal(canvas.dataset.cursorVisible, 'false')
+  assert.equal(canvas.pointerLayer.hidden, true)
 })
