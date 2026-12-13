@@ -164,6 +164,7 @@ function updateToolControls() {
   }
   const erasing = tool === 'eraser';
   const size = erasing ? preferences.eraserSize : preferences.size;
+  $('size-section').hidden = tool === 'delete';
   $('color-picker').value = preferences.color;
   $('color-picker').closest('.custom-color').dataset.selected = String(!paletteColor);
   $('size-label').textContent = erasing ? 'Eraser size' : 'Stroke width';
@@ -179,7 +180,7 @@ function selectTool(next) {
   if (tool === next) return;
   board.cancelGesture();
   tool = next;
-  if (next !== 'hand' && next !== 'eraser') previousInkTool = next;
+  if (next !== 'hand' && next !== 'eraser' && next !== 'delete') previousInkTool = next;
   updateToolControls();
   board.render();
 }
@@ -194,13 +195,14 @@ function changeSize(value) {
 }
 
 function stepSize(direction) {
+  if (tool === 'delete') return;
   const size = Number($('size-slider').value);
   changeSize(size + direction * (tool === 'eraser' ? 4 : 1));
 }
 
 function chooseColor(color) {
   preferences.color = color;
-  if (tool === 'eraser' || tool === 'hand') selectTool(previousInkTool);
+  if (tool === 'eraser' || tool === 'hand' || tool === 'delete') selectTool(previousInkTool);
   savePreferences();
   updateToolControls();
 }
@@ -311,6 +313,7 @@ function showMenu(toggle, panel = $(toggle.getAttribute('aria-controls')), focus
     if (action === 'undo') item.disabled = !drawing.canUndo;
     if (action === 'redo') item.disabled = !drawing.canRedo;
     if (action === 'clear-ink') item.disabled = !drawing.marks.length;
+    if (action === 'size-up' || action === 'size-down') item.disabled = tool === 'delete';
     if (action.startsWith('tool-')) item.setAttribute('aria-pressed', String(action === `tool-${tool}`));
     if (action.startsWith('paper-')) item.setAttribute('aria-pressed', String(action === `paper-${paper}`));
     if (action.startsWith('mode-')) item.setAttribute('aria-pressed', String(action === `mode-${mode}`));
@@ -412,8 +415,9 @@ function showShortcuts() {
     ['Save as, export PDF', 'Ctrl+Shift+S / Ctrl+E'],
     ['Undo, redo', 'Ctrl+Z / Ctrl+Shift+Z'],
     ['Copy canvas view', 'Ctrl+Shift+C'],
-    ['Pen, eraser, hand', 'P / E / H'],
+    ['Pen, eraser, delete stroke, hand', 'P / E / D / H'],
     ['Line, arrow, rectangle, ellipse', 'L / A / R / O'],
+    ['Constrain shape', 'Shift'],
     ['Decrease or increase size', '[ / ]'],
     ['Pan', 'Space + drag'],
     ['Zoom, fit canvas', '+ / − / 0'],
@@ -465,6 +469,7 @@ function invokeAction(action) {
     case 'size-down': stepSize(-1); break;
     case 'size-up': stepSize(1); break;
     case 'toggle-eraser': selectTool(tool === 'eraser' ? previousInkTool : 'eraser'); break;
+    case 'toggle-delete': selectTool(tool === 'delete' ? previousInkTool : 'delete'); break;
     case 'toggle-hand': selectTool(tool === 'hand' ? previousInkTool : 'hand'); break;
     case 'zoom-in': board.zoomBy(1.2); break;
     case 'zoom-out': board.zoomBy(1 / 1.2); break;
@@ -576,6 +581,7 @@ document.addEventListener('keydown', event => {
   if (event.defaultPrevented) return;
   if (recording !== null) { recordShortcut(event); return; }
   if (document.querySelector('dialog[open]') || event.isComposing) return;
+  if (event.key === 'Shift') { board.setConstrainModifier(true); return; }
   if (activeMenu && navigateMenu(event)) return;
   if (event.key === 'Escape') {
     if (document.body.classList.contains('focus-mode')) focusMode(false);
@@ -597,7 +603,7 @@ document.addEventListener('keydown', event => {
   if (!action && !command && !event.altKey) {
     action = {'[': 'size-down', ']': 'size-up', '+': 'zoom-in', '=': 'zoom-in', '-': 'zoom-out', '0': 'fit',
       f11: 'fullscreen', '?': 'shortcuts'}[key];
-    const nextTool = {p: 'pen', l: 'line', a: 'arrow', r: 'rectangle', o: 'ellipse', e: 'eraser', h: 'hand'}[key];
+    const nextTool = {p: 'pen', l: 'line', a: 'arrow', r: 'rectangle', o: 'ellipse', e: 'eraser', d: 'delete', h: 'hand'}[key];
     if (nextTool) { event.preventDefault(); selectTool(nextTool); return; }
     if (key === ' ' && !event.target.closest?.('button, a')) {
       event.preventDefault();
@@ -613,8 +619,16 @@ document.addEventListener('keydown', event => {
     }
   }
 });
-document.addEventListener('keyup', event => { if (event.key === ' ') board.setGrabModifier(false); });
-window.addEventListener('blur', () => { penControl = undefined; hidePenCursor(); board.setGrabModifier(false); });
+document.addEventListener('keyup', event => {
+  if (event.key === ' ') board.setGrabModifier(false);
+  if (event.key === 'Shift') board.setConstrainModifier(false);
+});
+window.addEventListener('blur', () => {
+  penControl = undefined;
+  hidePenCursor();
+  board.setGrabModifier(false);
+  board.setConstrainModifier(false);
+});
 
 initSettings();
 updateToolControls();

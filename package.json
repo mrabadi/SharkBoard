@@ -1,6 +1,6 @@
 {
   "name": "sharkboard",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "productName": "SharkBoard",
   "description": "A pen-first desktop whiteboard for sketching, notes, and screen sharing.",
   "private": true,

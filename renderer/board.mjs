@@ -1,14 +1,20 @@
 import {
-  drawMark, eraseMarks, markGeometry, PAPER_BACKGROUND, PAPER_DOT, PAPER_HEIGHT, PAPER_INK, PAPER_STEP, PAPER_WIDTH, smoothStroke,
+  drawMark, eraseMarks, markGeometry, PAPER_BACKGROUND, PAPER_DOT, PAPER_HEIGHT, PAPER_INK, PAPER_STEP, PAPER_WIDTH, rubMarks, smoothStroke,
 } from './drawing.mjs'
 
 export const MIN_ZOOM = 0.125
 const MAX_ZOOM = 8
+const MAX_RASTER_SCALE = 2
+const RASTER_PIXEL_BUDGET = 4_500_000
 const BUTTON_MASK = [1, 4, 2, 8, 16, 32]
 const PAGE_BOUNDS = { left: 0, top: 0, right: PAPER_WIDTH, bottom: PAPER_HEIGHT }
 const PAGE_MARGIN = 24
 const GRAB_RELEASE_MS = 160
 const DELIBERATE_MOVE_PX = 4
+const DELETE_DIAMETER_PX = 8
+const SHAPE_TOOLS = ['line', 'arrow', 'rectangle', 'ellipse']
+const EIGHT_WAY_DIRECTIONS = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]]
+const STYLUS_BUTTONS = [1, 2, 5]
 const CURSOR_INK = '#25232a'
 const CURSOR_DOT_RADIUS = 2
 const OPEN_HAND_PATH = 'M7.8 13.5V6.7a1.35 1.35 0 0 1 2.7 0v3h.65V4.8a1.35 1.35 0 0 1 2.7 0v4.9h.65V6a1.35 1.35 0 0 1 2.7 0v5h.65V8.6a1.35 1.35 0 0 1 2.7 0v5.9c0 4-2.5 6.5-6.3 6.5h-1.5c-2.3 0-4.1-.9-5.3-2.7l-3.6-5.2a1.4 1.4 0 0 1 2.15-1.79z'
@@ -106,7 +112,7 @@ export function createBoard(canvas, {
   getState,
   onChange = () => {},
   onView = () => {},
-  getStylusAction = button => ({ 1: 'pen', 2: 'grab', 5: 'erase' })[button],
+  getStylusAction = button => ({ 1: 'constrain', 2: 'grab', 5: 'erase' })[button],
   onAction = () => {},
 }) {
   const ctx = canvas.getContext('2d', { alpha: false })
@@ -125,6 +131,9 @@ export function createBoard(canvas, {
   let gesture = null
   let hover = null
   let grabModifier = false
+  let constrainModifier = false
+  let penPointerId = null
+  let penButtons = 0
   let penGrabEndedAt = -Infinity
   let penTipMustLift = null
   let frame = null
@@ -203,9 +212,12 @@ export function createBoard(canvas, {
   function paint() {
     frame = null
     const { width, height } = canvas.getBoundingClientRect()
-    const dpi = window?.devicePixelRatio || 1
-    const pixelWidth = Math.round(width * dpi)
-    const pixelHeight = Math.round(height * dpi)
+    if (!(width > 0 && height > 0)) return
+    const deviceScale = window?.devicePixelRatio || 1
+    const budgetScale = Math.sqrt(RASTER_PIXEL_BUDGET / (width * height))
+    const dpi = Math.max(deviceScale, Math.min(MAX_RASTER_SCALE, budgetScale))
+    const pixelWidth = Math.max(Math.round(width * deviceScale), Math.floor(width * dpi))
+    const pixelHeight = Math.max(Math.round(height * deviceScale), Math.floor(height * dpi))
     if (!pixelWidth || !pixelHeight) return
     if (canvas.width !== pixelWidth) canvas.width = pixelWidth
     if (canvas.height !== pixelHeight) canvas.height = pixelHeight
@@ -370,9 +382,31 @@ export function createBoard(canvas, {
     }
   }
 
-  function previewMark({ mark, smoothing }) {
-    if (mark.tool !== 'pen') return mark
-    return { ...mark, points: smoothStroke(mark.points, smoothing) }
+  function stylusConstrain(buttons) {
+    return STYLUS_BUTTONS.some(button => (buttons & BUTTON_MASK[button]) && getStylusAction(button) === 'constrain')
+  }
+
+  function previewMark({ mark, smoothing, pointerType, pointerId }) {
+    if (mark.tool === 'pen') return { ...mark, points: smoothStroke(mark.points, smoothing) }
+    const [start, target] = mark.points
+    if (!target) return mark
+    const constrained = constrainModifier || (pointerType === 'pen' && pointerId === penPointerId && stylusConstrain(penButtons))
+    if (!constrained) return mark
+
+    const dx = target.x - start.x
+    const dy = target.y - start.y
+    if (mark.tool === 'rectangle' || mark.tool === 'ellipse') {
+      const span = Math.max(Math.abs(dx), Math.abs(dy))
+      const x = start.x + (dx < 0 ? -span : span)
+      const y = start.y + (dy < 0 ? -span : span)
+      return { ...mark, points: [start, { x, y }] }
+    }
+
+    const angle = Math.atan2(dy, dx)
+    const octant = (Math.round(angle / (Math.PI / 4)) + 8) % 8
+    const [horizontal, vertical] = EIGHT_WAY_DIRECTIONS[octant]
+    const span = Math.hypot(dx, dy) / Math.hypot(horizontal, vertical)
+    return { ...mark, points: [start, { x: start.x + horizontal * span, y: start.y + vertical * span }] }
   }
 
   function capture(event) {
@@ -388,17 +422,32 @@ export function createBoard(canvas, {
     if (event.pointerId === penTipMustLift && !(event.buttons & BUTTON_MASK[0])) penTipMustLift = null
   }
 
-  function pointerDown(event) {
-    if (gesture) return
+  function trackPenButtons(event) {
+    if (event.pointerType !== 'pen') return 0
+    const previous = penPointerId === event.pointerId ? penButtons : 0
+    penPointerId = event.pointerId
+    penButtons = event.buttons
+    return previous
+  }
+
+  function pointerDown(event, button = event.button) {
+    if (gesture && gesture.pointerId !== event.pointerId) return
+    trackPenButtons(event)
+    if (gesture) {
+      if (event.pointerType === 'pen' && getStylusAction(button) === 'constrain') render()
+      return
+    }
     syncMode()
     const state = getState()
     let tool = grabModifier ? 'hand' : state.tool
-    if (event.button !== 0) {
-      const action = event.pointerType === 'pen' ? getStylusAction(event.button) : event.button === 1 ? 'grab' : null
+    if (button !== 0) {
+      const action = event.pointerType === 'pen' ? getStylusAction(button) : button === 1 ? 'grab' : null
       if (!action) return
       event.preventDefault()
       if (action === 'grab') tool = 'hand'
+      else if (action === 'constrain') return
       else if (action === 'erase') tool = 'eraser'
+      else if (action === 'delete') tool = 'delete'
       else if (action !== 'click') {
         onAction(action)
         return
@@ -411,15 +460,16 @@ export function createBoard(canvas, {
     const point = worldPoint(position)
     if (mode === 'fixed' && tool !== 'hand' && !insidePage(point)) return
     gesture = {
-      tool, pointerId: event.pointerId, pointerType: event.pointerType, button: event.button, position, smoothing: state.smoothing,
-      spaceGrab: tool === 'hand' && state.tool !== 'hand' && grabModifier && event.button === 0,
+      tool, pointerId: event.pointerId, pointerType: event.pointerType, button, position, smoothing: state.smoothing,
+      spaceGrab: tool === 'hand' && state.tool !== 'hand' && grabModifier && button === 0,
       // Some tablet drivers emit a fresh tip contact as the grab button is released.
       waitForTravel: tool !== 'hand' && event.pointerType === 'pen' && event.timeStamp - penGrabEndedAt < GRAB_RELEASE_MS,
     }
-    if (tool === 'eraser') {
-      gesture.diameter = state.eraserSize
+    if (tool === 'eraser' || tool === 'delete') {
+      gesture.scrub = tool === 'eraser' ? rubMarks : eraseMarks
+      gesture.diameter = tool === 'eraser' ? state.eraserSize : DELETE_DIAMETER_PX / zoom
       gesture.points = [point]
-      if (!gesture.waitForTravel) gesture.preview = eraseMarks(drawing.marks, gesture.points, gesture.diameter)
+      gesture.preview = gesture.waitForTravel ? drawing.marks : gesture.scrub(drawing.marks, gesture.points, gesture.diameter)
     } else if (tool !== 'hand') {
       gesture.pressure = tool === 'pen' && event.pointerType === 'pen' && state.pressure !== false
       if (gesture.pressure && event.pressure > 0) point.pressure = event.pressure
@@ -442,16 +492,15 @@ export function createBoard(canvas, {
     if (gesture.waitForTravel) {
       if (!gesture.moved) return
       gesture.waitForTravel = false
-      if (gesture.tool === 'eraser') gesture.preview = eraseMarks(drawing.marks, gesture.points, gesture.diameter)
     }
     if (mode === 'fixed') {
       point.x = Math.max(0, Math.min(PAPER_WIDTH, point.x))
       point.y = Math.max(0, Math.min(PAPER_HEIGHT, point.y))
     }
-    if (gesture.tool === 'eraser') {
+    if (gesture.scrub) {
       const previous = gesture.points.at(-1)
       if (previous.x === point.x && previous.y === point.y) return
-      gesture.preview = eraseMarks(gesture.preview, [previous, point], gesture.diameter)
+      gesture.preview = gesture.scrub(gesture.preview, [previous, point], gesture.diameter)
       gesture.points.push(point)
       return
     }
@@ -469,14 +518,21 @@ export function createBoard(canvas, {
   function pointerMove(event) {
     if (gesture && gesture.pointerId !== event.pointerId) return
     trackTipLift(event)
+    const previousPenButtons = trackPenButtons(event)
     const rect = canvas.getBoundingClientRect()
     const position = screenPoint(event, rect)
     trackHover(event)
+    // Chording the nib after a barrel press can arrive as a move instead of a down event.
+    if (!gesture && event.pointerType === 'pen' && !(previousPenButtons & BUTTON_MASK[0])
+      && (event.buttons & BUTTON_MASK[0]) && stylusConstrain(event.buttons)) {
+      pointerDown(event, 0)
+      return
+    }
     if (event.pointerType === 'pen' && event.button > 0 && (event.buttons & BUTTON_MASK[event.button])
       && gesture?.button !== event.button) {
       const action = getStylusAction(event.button)
       const keepInking = action === 'pen' && gesture?.mark?.tool === 'pen'
-      if (!keepInking && action && action !== 'click' && action !== 'none') {
+      if (!keepInking && action && action !== 'click' && action !== 'none' && action !== 'constrain') {
         if (action === 'grab' && gesture?.mark && !gesture.moved) clearGesture()
         else finishGesture(event.timeStamp, event.buttons)
         pointerDown(event)
@@ -496,11 +552,13 @@ export function createBoard(canvas, {
   }
 
   function pointerUp(event) {
+    if (gesture && gesture.pointerId !== event.pointerId) return
+    trackPenButtons(event)
     trackTipLift(event)
-    if (gesture?.pointerId !== event.pointerId) return
+    if (!gesture) return
     trackHover(event)
     addPoint(event, screenPoint(event))
-    finishGesture(event.timeStamp, event.buttons)
+    if (!(event.buttons & BUTTON_MASK[gesture.button])) finishGesture(event.timeStamp, event.buttons)
     render()
   }
 
@@ -514,8 +572,11 @@ export function createBoard(canvas, {
       penTipMustLift = buttons & BUTTON_MASK[0] ? finished.pointerId : null
     }
     if (finished.waitForTravel) return
-    if (finished.tool === 'eraser') {
-      if (drawing.erase(finished.points, finished.diameter)) onChange()
+    if (finished.scrub) {
+      const changed = finished.tool === 'eraser'
+        ? drawing.rub(finished.points, finished.diameter)
+        : drawing.erase(finished.points, finished.diameter)
+      if (changed) onChange()
     } else if (finished.mark && (finished.mark.tool === 'pen' || finished.mark.points.length > 1)) {
       drawing.add(previewMark(finished))
       onChange()
@@ -538,6 +599,7 @@ export function createBoard(canvas, {
   canvas.addEventListener('pointermove', pointerMove)
   canvas.addEventListener('pointerup', pointerUp)
   canvas.addEventListener('pointercancel', event => {
+    trackPenButtons(event)
     trackTipLift(event)
     if (hover?.pointerId === event.pointerId) clearHover()
     if (gesture?.pointerId === event.pointerId) cancelGesture()
@@ -546,6 +608,7 @@ export function createBoard(canvas, {
     if (gesture?.pointerId === event.pointerId) cancelGesture()
   })
   canvas.addEventListener('pointerenter', event => {
+    trackPenButtons(event)
     trackTipLift(event)
     trackHover(event)
     updatePointer()
@@ -566,6 +629,11 @@ export function createBoard(canvas, {
     resetZoom,
     resetView,
     fit,
+    setConstrainModifier(active) {
+      if (constrainModifier === active) return
+      constrainModifier = active
+      if (SHAPE_TOOLS.includes(gesture?.tool)) render()
+    },
     setGrabModifier(active) {
       grabModifier = active
       if (!active && gesture?.spaceGrab) {

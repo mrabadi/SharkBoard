@@ -8,7 +8,7 @@ import {_electron as electron} from 'playwright';
 
 const project = fileURLToPath(new URL('..', import.meta.url));
 
-test('the drawing surface fills the window with or without tools at desktop and compact sizes', async t => {
+test('the canvas fills its workspace below a full-width header and expands in focus mode', async t => {
   const profile = await mkdtemp(join(tmpdir(), 'sharkboard-layout-'));
   t.after(() => rm(profile, {recursive: true, force: true}));
   const app = await electron.launch({
@@ -34,20 +34,34 @@ test('the drawing surface fills the window with or without tools at desktop and 
         await page.waitForFunction(() => innerWidth === 560 && innerHeight === 470);
       }
       const [width, height] = await page.evaluate(() => [innerWidth, innerHeight]);
+      const header = await page.locator('.topbar').boundingBox();
+      assert.equal(header.x, 0);
+      assert.equal(header.y, 0);
+      assert.equal(header.width, width);
+      assert.ok(header.height >= 52 && header.height <= 56, 'the complete menu and actions fit in a single compact header');
       const editingFrame = await frame();
-      assert.deepEqual(editingFrame, {x: 0, y: 0, width, height});
-      assert.equal(await board.evaluate(canvas => [
-        [1, 1], [innerWidth - 2, 1], [1, innerHeight - 2], [innerWidth - 2, innerHeight - 2],
-      ].every(([x, y]) => document.elementFromPoint(x, y) === canvas)), true);
-      const pen = await page.getByRole('button', {name: 'Pen', exact: true}).boundingBox();
-      assert.ok(pen.x > width / 2 && pen.height >= 38 && pen.width >= 38, 'the pen is a generous target on the right');
+      assert.deepEqual(editingFrame, {x: 0, y: header.height, width, height: height - header.height});
+      assert.equal(await board.evaluate((canvas, top) => [
+        [1, top + 1], [innerWidth - 2, top + 1], [1, innerHeight - 2], [innerWidth - 2, innerHeight - 2],
+      ].every(([x, y]) => document.elementFromPoint(x, y) === canvas), header.height), true);
+
+      const rail = await page.locator('.tools-panel').boundingBox();
+      assert.ok(rail.width >= 78 && rail.width <= 88 && rail.x > width / 2, 'the tool rail is narrow and right-aligned');
+      assert.equal(await page.locator('.tools-panel').evaluate(rail => rail.scrollWidth === rail.clientWidth), true);
+      let previousBottom = rail.y;
+      for (const name of ['Pen', 'Hand', 'Eraser', 'Delete stroke']) {
+        const target = await page.getByRole('button', {name, exact: true}).boundingBox();
+        assert.ok(target.y >= previousBottom && target.height >= 38 && target.width >= 38, `${name} has its own stylus-sized row`);
+        previousBottom = target.y + target.height;
+      }
       const toolbar = await page.locator('.board-toolbar').boundingBox();
       const zoom = await page.locator('.zoom').boundingBox();
       assert.ok(toolbar.x + toolbar.width + 8 <= zoom.x, 'board and zoom controls stay clear of each other');
 
       await page.locator('#focus-toggle').click();
       assert.equal(await page.locator('.tools-panel').isHidden(), true);
-      assert.deepEqual(await frame(), editingFrame);
+      assert.equal(await page.locator('.topbar').isHidden(), true);
+      assert.deepEqual(await frame(), {x: 0, y: 0, width, height});
       await page.keyboard.press('Escape');
       assert.equal(await page.locator('.tools-panel').isVisible(), true);
       assert.deepEqual(await frame(), editingFrame);

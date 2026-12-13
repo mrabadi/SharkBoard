@@ -1,21 +1,24 @@
 export const tabletActions = {
   undo: 'Undo', redo: 'Redo', 'size-down': 'Decrease size', 'size-up': 'Increase size',
-  'toggle-eraser': 'Toggle eraser', 'toggle-hand': 'Toggle hand', 'zoom-in': 'Zoom in',
+  'toggle-eraser': 'Toggle eraser', 'toggle-delete': 'Toggle delete', 'toggle-hand': 'Toggle hand', 'zoom-in': 'Zoom in',
   'zoom-out': 'Zoom out', fit: 'Fit drawing', save: 'Save', none: 'None',
 };
 
-export const stylusActions = {grab: 'Hold to grab', pen: 'Return to pen', click: 'Primary click', erase: 'Hold to erase', ...tabletActions};
+export const stylusActions = {
+  constrain: 'Constrain shape', grab: 'Hold to grab', pen: 'Return to pen', click: 'Primary click',
+  erase: 'Hold to erase', delete: 'Hold to delete strokes', ...tabletActions,
+};
 export const PEN_SIZE = {min: 1, max: 10, default: 3};
 
 const modifierKeys = ['Control', 'Alt', 'Meta', 'Shift', 'AltGraph', 'Fn', 'OS'];
 
 export function createPreferences() {
   return {
-    version: 1, color: '#24252d', size: PEN_SIZE.default, eraserSize: 24, smoothing: 0, pressure: true, penOnly: false,
+    version: 2, color: '#24252d', size: PEN_SIZE.default, eraserSize: 24, smoothing: 0, pressure: true, penOnly: false,
     tablet: ['undo', 'redo', 'size-down', 'size-up'].map((action, index) => ({
       shortcut: {key: String(index + 1), ctrl: true, alt: true, meta: false, shift: false}, action,
     })),
-    stylus: {2: 'grab', 1: 'pen', 5: 'erase'},
+    stylus: {2: 'grab', 1: 'constrain', 5: 'erase'},
   };
 }
 
@@ -67,7 +70,8 @@ export function readPreferences(text) {
   });
   for (const button of Object.keys(defaults.stylus)) {
     const action = saved.stylus?.[button];
-    if (legacy && button === '1' && action === 'click') continue;
+    const oldPrimaryDefault = legacy ? action === 'click' : saved.version === 1 && action === 'pen';
+    if (button === '1' && oldPrimaryDefault) continue;
     if (Object.hasOwn(stylusActions, action)) defaults.stylus[button] = action;
   }
   return defaults;

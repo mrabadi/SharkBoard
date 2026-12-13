@@ -1,6 +1,8 @@
 export const PAPER_TYPES = Object.freeze(['blank', 'grid', 'lines', 'dots']);
 export const CANVAS_MODES = Object.freeze(['continuous', 'fixed']);
 const TOOLS = new Set(['pen', 'line', 'arrow', 'rectangle', 'ellipse']);
+const ORIGINAL_VERSION = 1;
+const ERASURE_VERSION = 2;
 
 function copyPoint(point) {
   const { x, y, pressure } = point ?? {};
@@ -11,25 +13,48 @@ function copyPoint(point) {
   return pressure === undefined ? { x, y } : { x, y, pressure };
 }
 
+function copyErasure(eraser) {
+  const { size, points } = eraser ?? {};
+  if (!Number.isFinite(size) || size <= 0 || !Array.isArray(points) || points.length === 0) {
+    throw new Error('The file contains an invalid erasure.');
+  }
+  return {
+    size,
+    points: Array.from(points, point => {
+      const { x, y } = copyPoint(point);
+      return { x, y };
+    }),
+  };
+}
+
 function copyMark(mark) {
-  const { tool, color, size, points } = mark ?? {};
+  const { tool, color, size, points, erasures } = mark ?? {};
   if (!TOOLS.has(tool) || typeof color !== 'string' || !/^#[0-9a-f]{6}$/i.test(color)
     || !Number.isFinite(size) || size <= 0 || !Array.isArray(points) || points.length === 0) {
     throw new Error('The file contains an invalid stroke.');
   }
-  return { tool, color, size, points: points.map(copyPoint) };
+  if (erasures !== undefined && !Array.isArray(erasures)) {
+    throw new Error('The file contains an invalid erasure list.');
+  }
+  const result = { tool, color, size, points: Array.from(points, copyPoint) };
+  if (erasures?.length) result.erasures = Array.from(erasures, copyErasure);
+  return result;
 }
 
 export function createDocument({ paper = 'blank', mode = 'continuous', marks = [] } = {}) {
   if (!PAPER_TYPES.includes(paper)) throw new Error('The file has an unsupported paper pattern.');
   if (!CANVAS_MODES.includes(mode)) throw new Error('The file has an unsupported canvas mode.');
   if (!Array.isArray(marks)) throw new Error('The file is missing its drawing.');
-  return { format: 'sharkboard', version: 1, paper, mode, marks: marks.map(copyMark) };
+  const strokes = Array.from(marks, copyMark);
+  const version = strokes.some(mark => mark.erasures) ? ERASURE_VERSION : ORIGINAL_VERSION;
+  return { format: 'sharkboard', version, paper, mode, marks: strokes };
 }
 
 function readDocument(document) {
   if (document?.format !== 'sharkboard') throw new Error('Choose a SharkBoard file.');
-  if (document.version !== 1) throw new Error('This SharkBoard file version is unsupported.');
+  if (document.version !== ORIGINAL_VERSION && document.version !== ERASURE_VERSION) {
+    throw new Error('This SharkBoard file version is unsupported.');
+  }
   if (!Array.isArray(document.marks)) throw new Error('The file is missing its drawing.');
   return createDocument(document);
 }

@@ -163,9 +163,9 @@ test('pen events keep pressure, remap a side button, and draw colored shapes', a
     assert.equal(await page.locator('#undo').isDisabled(), true);
     await page.locator('#reset-view').click();
 
-    await page.getByRole('button', {name: 'Eraser', exact: true}).click();
     await pen('mousePressed', 200, 160, 'middle', 4);
-    await pen('mouseReleased', 200, 160, 'middle', 0);
+    await pen('mouseMoved', 260, 190, 'none', 4);
+    await pen('mouseReleased', 260, 190, 'middle', 0);
     assert.equal(await page.locator('button[data-tool="pen"]').getAttribute('aria-pressed'), 'true');
     assert.equal(await page.locator('#undo').isDisabled(), true);
 
@@ -206,6 +206,8 @@ test('pen events keep pressure, remap a side button, and draw colored shapes', a
     assert.equal(await page.locator('#size-slider').inputValue(), '24');
     await page.locator('#size-increase').click();
     assert.equal(await page.locator('#size-slider').inputValue(), '28');
+    await page.getByRole('button', {name: 'Delete stroke', exact: true}).click();
+    assert.equal(await page.locator('#size-section').isHidden(), true);
     await pen('mousePressed', 240, 175, 'left', 1, 0.5);
     await pen('mouseReleased', 240, 175, 'left', 0);
     await page.keyboard.press('Control+s');
@@ -388,4 +390,111 @@ test('the floating Clear Canvas button asks for confirmation and preserves ink o
   await page.waitForFunction(() => document.querySelector('#clear-canvas').disabled);
   await page.keyboard.press('Control+z');
   assert.equal(await clear.isEnabled(), true);
+});
+
+test('primary stylus button and Shift constrain selected shapes without drawing on hover', async () => {
+  const path = join(profile, 'Constrained.sharkboard');
+  await stubDialogs({board: path});
+  await fileMenu('new');
+  await page.waitForFunction(() => document.querySelector('#document-name').textContent === 'Untitled' && document.querySelector('#undo').disabled);
+  await page.locator('#settings-toggle').click();
+  await page.locator('[data-stylus-button="1"] select').selectOption('constrain');
+  await page.locator('#settings-close').click();
+
+  const cdp = await page.context().newCDPSession(page);
+  const box = await page.locator('#board').boundingBox();
+  const send = (type, x, y, button, buttons) => cdp.send('Input.dispatchMouseEvent', {
+    type, x: box.x + x, y: box.y + y, button, buttons, pointerType: 'pen', force: 0.5, clickCount: 1,
+  });
+  try {
+    await page.locator('button[data-tool="rectangle"]').click();
+    await send('mousePressed', 230, 170, 'middle', 4);
+    await send('mouseMoved', 310, 200, 'none', 4);
+    await send('mouseReleased', 310, 200, 'middle', 0);
+    assert.equal(await page.locator('#undo').isDisabled(), true);
+
+    await send('mousePressed', 230, 170, 'middle', 4);
+    await send('mousePressed', 230, 170, 'left', 5);
+    await send('mouseMoved', 310, 200, 'none', 5);
+    await send('mouseReleased', 310, 200, 'left', 4);
+    await send('mouseReleased', 310, 200, 'middle', 0);
+
+    await page.locator('button[data-tool="ellipse"]').click();
+    await send('mousePressed', 390, 180, 'left', 1);
+    await send('mousePressed', 390, 180, 'middle', 5);
+    await send('mouseMoved', 465, 220, 'none', 5);
+    await send('mouseReleased', 465, 220, 'left', 4);
+    await send('mouseReleased', 465, 220, 'middle', 0);
+
+    await page.locator('button[data-tool="line"]').click();
+    await page.keyboard.down('Shift');
+    await send('mousePressed', 560, 170, 'left', 1);
+    await send('mouseMoved', 635, 232, 'none', 1);
+    await send('mouseReleased', 635, 232, 'left', 0);
+    await page.keyboard.up('Shift');
+
+    await fileMenu('save-as');
+    await page.waitForFunction(() => document.querySelector('#document-name').textContent === 'Constrained');
+    const {marks} = JSON.parse(await readFile(path, 'utf8'));
+    assert.deepEqual(marks.map(mark => mark.tool), ['rectangle', 'ellipse', 'line']);
+    for (const {points: [start, end]} of marks) {
+      assert.ok(Math.abs(end.x - start.x) > 25);
+      assert.ok(Math.abs(Math.abs(end.x - start.x) - Math.abs(end.y - start.y)) < 0.01);
+    }
+  } finally {
+    await page.keyboard.up('Shift');
+    await cdp.detach();
+  }
+});
+
+test('Eraser rubs out part of a stroke and Delete removes the entire stroke', async () => {
+  const path = join(profile, 'Rubbed.sharkboard');
+  await stubDialogs({board: path});
+  await fileMenu('new');
+  await page.waitForFunction(() => document.querySelector('#document-name').textContent === 'Untitled' && document.querySelector('#undo').disabled);
+  await page.locator('#settings-toggle').click();
+  await page.locator('#pen-only').uncheck();
+  await page.locator('#settings-close').click();
+  await page.locator('button[data-tool="pen"]').click();
+  await page.locator('button[data-color="#24252d"]').click();
+  const board = page.locator('#board');
+  const box = await board.boundingBox();
+  async function stroke(x, y, endX, endY) {
+    await page.mouse.move(box.x + x, box.y + y);
+    await page.mouse.down();
+    await page.mouse.move(box.x + endX, box.y + endY, {steps: 12});
+    await page.mouse.up();
+  }
+  const row = async () => board.evaluate(async canvas => {
+    await new Promise(resolve => requestAnimationFrame(resolve));
+    const scale = canvas.width / canvas.clientWidth;
+    const ctx = canvas.getContext('2d');
+    return [360, 450, 540].map(x => ctx.getImageData(Math.round(x * scale), Math.round(300 * scale), 1, 1).data[0] < 150);
+  });
+
+  await stroke(300, 300, 600, 300);
+  assert.deepEqual(await row(), [true, true, true]);
+  await page.getByRole('button', {name: 'Eraser', exact: true}).click();
+  assert.equal(await page.locator('#size-section').isVisible(), true);
+  await stroke(450, 265, 450, 335);
+  assert.deepEqual(await row(), [true, false, true]);
+  await page.keyboard.press('Control+z');
+  assert.deepEqual(await row(), [true, true, true]);
+  await page.keyboard.press('Control+Shift+z');
+  assert.deepEqual(await row(), [true, false, true]);
+
+  await fileMenu('save-as');
+  await page.waitForFunction(() => document.querySelector('#document-name').textContent === 'Rubbed');
+  const saved = JSON.parse(await readFile(path, 'utf8'));
+  assert.equal(saved.marks.length, 1);
+  assert.ok(saved.marks[0].erasures.length);
+
+  await page.getByRole('button', {name: 'Delete stroke', exact: true}).click();
+  assert.equal(await page.locator('#size-section').isHidden(), true);
+  await page.mouse.click(box.x + 450, box.y + 300);
+  assert.deepEqual(await row(), [true, false, true]);
+  await page.mouse.click(box.x + 360, box.y + 300);
+  assert.deepEqual(await row(), [false, false, false]);
+  await page.keyboard.press('Control+z');
+  assert.deepEqual(await row(), [true, false, true]);
 });

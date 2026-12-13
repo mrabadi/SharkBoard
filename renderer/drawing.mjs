@@ -9,6 +9,29 @@ function segment(from, to, width) {
   return { x1: from.x, y1: from.y, x2: to.x, y2: to.y, width }
 }
 
+function sweepSegments(points, size) {
+  if (!points.length) return []
+  const sweep = []
+  for (let index = 1; index < points.length; index++) {
+    const from = points[index - 1]
+    const to = points[index]
+    if (from.x !== to.x || from.y !== to.y) sweep.push(segment(from, to, size))
+  }
+  return sweep.length ? sweep : [segment(points[0], points[0], size)]
+}
+
+const erasureCache = new WeakMap()
+
+export function erasureSegments({ erasures }) {
+  if (!erasures?.length) return []
+  let segments = erasureCache.get(erasures)
+  if (!segments) {
+    segments = erasures.flatMap(({ size, points }) => sweepSegments(points, size))
+    erasureCache.set(erasures, segments)
+  }
+  return segments
+}
+
 function penWidth(size, from, to) {
   if (from.pressure === undefined && to.pressure === undefined) return size
   const pressure = ((from.pressure ?? to.pressure) + (to.pressure ?? from.pressure)) / 2
@@ -59,7 +82,34 @@ export function markSegments({ tool, points, size }) {
   return [shaft, leg(-1), leg(1)]
 }
 
+function clipErasures(ctx, mark) {
+  const { left, top, right, bottom } = markGeometry(mark).bounds
+  for (const { x1, y1, x2, y2, width } of erasureSegments(mark)) {
+    const radius = width / 2
+    ctx.beginPath()
+    ctx.rect(left - 1, top - 1, right - left + 2, bottom - top + 2)
+    if (x1 === x2 && y1 === y2) {
+      ctx.moveTo(x1 + radius, y1)
+      ctx.arc(x1, y1, radius, 0, 2 * Math.PI)
+    } else {
+      const angle = Math.atan2(y2 - y1, x2 - x1)
+      const normal = angle - Math.PI / 2
+      ctx.moveTo(x1 + radius * Math.cos(normal), y1 + radius * Math.sin(normal))
+      ctx.arc(x2, y2, radius, normal, normal + Math.PI)
+      ctx.arc(x1, y1, radius, normal + Math.PI, normal + 2 * Math.PI)
+    }
+    // Clip one capsule at a time so overlapping erasures subtract their union.
+    ctx.closePath()
+    ctx.clip('evenodd')
+  }
+}
+
 export function drawMark(ctx, mark, segments = markSegments(mark)) {
+  const clipped = mark.erasures?.length > 0
+  if (clipped) {
+    ctx.save()
+    clipErasures(ctx, mark)
+  }
   ctx.strokeStyle = mark.color
   ctx.fillStyle = mark.color
   ctx.lineCap = 'round'
@@ -94,6 +144,7 @@ export function drawMark(ctx, mark, segments = markSegments(mark)) {
     lastY = y2
   }
   finishPath()
+  if (clipped) ctx.restore()
 }
 
 export function smoothStroke(points, strength) {
@@ -181,10 +232,8 @@ function segmentsClose(first, second, distance) {
     || pointToSegmentSquared(second.x2, second.y2, first) <= limit
 }
 
-export function eraseMarks(marks, points, diameter) {
-  if (!points.length) return marks
+function sweepBounds(points, diameter) {
   const radius = diameter / 2
-  const path = points.map((point, index) => segment(points[Math.max(0, index - 1)], point, diameter))
   const bounds = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity }
   for (const point of points) {
     bounds.left = Math.min(bounds.left, point.x - radius)
@@ -192,14 +241,84 @@ export function eraseMarks(marks, points, diameter) {
     bounds.right = Math.max(bounds.right, point.x + radius)
     bounds.bottom = Math.max(bounds.bottom, point.y + radius)
   }
+  return bounds
+}
 
+function boundsOverlap(first, second) {
+  return first.right >= second.left && first.left <= second.right
+    && first.bottom >= second.top && first.top <= second.bottom
+}
+
+function coveredByErase(capsule, erasures) {
+  return erasures.some(erasure => {
+    // Eroding the outer capsule by the inner radius leaves a convex capsule.
+    const margin = (erasure.width - capsule.width) / 2
+    return margin >= 0
+      && pointToSegmentSquared(capsule.x1, capsule.y1, erasure) <= margin ** 2
+      && pointToSegmentSquared(capsule.x2, capsule.y2, erasure) <= margin ** 2
+  })
+}
+
+function passesOverInk(sweep, { segments }, erasures) {
+  return segments.some(stroke => segmentsClose(stroke, sweep, (sweep.width + stroke.width) / 2))
+    && !coveredByErase(sweep, erasures)
+}
+
+export function eraseMarks(marks, points, diameter) {
+  if (!points.length || !Number.isFinite(diameter) || !(diameter > 0)) return marks
+  const path = sweepSegments(points, diameter)
+  const bounds = sweepBounds(points, diameter)
   const kept = marks.filter(mark => {
     const geometry = markGeometry(mark)
-    const ink = geometry.bounds
-    if (bounds.right < ink.left || bounds.left > ink.right || bounds.bottom < ink.top || bounds.top > ink.bottom) return true
-    return !geometry.segments.some(stroke => path.some(sweep => segmentsClose(stroke, sweep, radius + stroke.width / 2)))
+    if (!boundsOverlap(bounds, geometry.bounds)) return true
+    const erased = erasureSegments(mark)
+    return !path.some(sweep => passesOverInk(sweep, geometry, erased))
   })
   return kept.length === marks.length ? marks : kept
+}
+
+function packErasures(segments) {
+  const paths = []
+  let previous
+  for (const segment of segments) {
+    const { x1, y1, x2, y2, width } = segment
+    if (!previous || previous.x2 !== x1 || previous.y2 !== y1) {
+      paths.push({ size: width, points: [{ x: x1, y: y1 }] })
+    }
+    if (x1 !== x2 || y1 !== y2) paths.at(-1).points.push({ x: x2, y: y2 })
+    previous = segment
+  }
+  return paths
+}
+
+export function rubMarks(marks, points, diameter) {
+  if (!points.length || !Number.isFinite(diameter) || !(diameter > 0)) return marks
+  const path = sweepSegments(points, diameter)
+  const bounds = sweepBounds(points, diameter)
+  let changed = false
+  const rubbed = []
+  for (const mark of marks) {
+    const geometry = markGeometry(mark)
+    if (!boundsOverlap(bounds, geometry.bounds)) {
+      rubbed.push(mark)
+      continue
+    }
+    const previouslyErased = erasureSegments(mark)
+    const hits = path.filter(sweep => passesOverInk(sweep, geometry, previouslyErased))
+    if (!hits.length) {
+      rubbed.push(mark)
+      continue
+    }
+
+    changed = true
+    const erased = [...previouslyErased, ...hits]
+    if (geometry.segments.every(stroke => coveredByErase(stroke, erased))) continue
+    const cut = { ...mark, erasures: [...(mark.erasures ?? []), ...packErasures(hits)] }
+    erasureCache.set(cut.erasures, erased)
+    geometryCache.set(cut, geometry)
+    rubbed.push(cut)
+  }
+  return changed ? rubbed : marks
 }
 
 export function createDrawing() {
@@ -225,6 +344,9 @@ export function createDrawing() {
     },
     erase(points, diameter) {
       return commit(eraseMarks(marks, points, diameter))
+    },
+    rub(points, diameter) {
+      return commit(rubMarks(marks, points, diameter))
     },
     undo() {
       if (!past.length) return false

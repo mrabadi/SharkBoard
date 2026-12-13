@@ -24,7 +24,7 @@ test('unreadable, foreign, and corrupt board files are rejected before reaching 
   const { parseDocument, serializeDocument } = await import('../renderer/document.mjs');
   assert.throws(() => parseDocument('{"format":"sharkboard"'), /invalid JSON/);
   assert.throws(() => parseDocument('{"format":"excalidraw","version":1}'), /SharkBoard file/);
-  assert.throws(() => parseDocument('{"format":"sharkboard","version":2}'), /version/);
+  assert.throws(() => parseDocument('{"format":"sharkboard","version":3}'), /version/);
   const base = { format: 'sharkboard', version: 1, paper: 'grid', mode: 'continuous', marks: [] };
   assert.throws(() => serializeDocument({ ...base, paper: 'hex' }), /paper/);
   const mark = { tool: 'line', color: '#121212', size: 3, points: [{ x: 0, y: 0 }, { x: 4, y: 5 }] };
@@ -168,4 +168,60 @@ test('PDF exports fractional stylus coordinates using legal PDF decimals', async
   const pdf = new TextDecoder().decode(createPDF(board));
   assert.match(pdf, /0\.0000001 80\.001 m 15 160 l/);
   assert.doesNotMatch(pdf, /\b\d(?:\.\d+)?e[+-]\d+\b/);
+});
+
+test('partially erased ink round-trips with its own format version and an independent snapshot', async () => {
+  const { createDocument, parseDocument, serializeDocument } = await import('../renderer/document.mjs');
+  const points = [{ x: 15, y: 85 }, { x: 15, y: 105 }];
+  const mark = {
+    tool: 'pen', color: '#123456', size: 8, points: [{ x: 0, y: 96, pressure: 0.35 }, { x: 45, y: 96, pressure: 0.82 }],
+    erasures: [{ size: 10, points }],
+  };
+  const board = createDocument({ paper: 'grid', marks: [mark] });
+  mark.erasures[0].size = 30;
+  points[0].x = 20;
+  assert.equal(board.version, 2);
+  assert.equal(createDocument().version, 1);
+  assert.deepEqual(parseDocument(serializeDocument(board)), {
+    ...board,
+    marks: [{
+      ...mark,
+      erasures: [{ size: 10, points: [{ x: 15, y: 85 }, { x: 15, y: 105 }] }],
+    }],
+  });
+});
+
+test('vector PDF scopes overlapping eraser cuts to the affected ink on both pages', async () => {
+  const { createPDF } = await import('../desktop/pdf.mjs');
+  const { createDocument } = await import('../renderer/document.mjs');
+  const board = createDocument({ paper: 'grid', marks: [
+    {
+      tool: 'line', color: '#ff0000', size: 12, points: [{ x: 50, y: 1030 }, { x: 300, y: 1080 }],
+      erasures: [
+        { size: 40, points: [{ x: 160, y: 1040 }, { x: 160, y: 1080 }] },
+        { size: 40, points: [{ x: 195, y: 1056 }] },
+      ],
+    },
+    { tool: 'line', color: '#0000ff', size: 8, points: [{ x: 60, y: 1030 }, { x: 310, y: 1080 }] },
+  ] });
+  const pdf = new TextDecoder().decode(createPDF(board));
+  assert.match(pdf, /\/Count 2/);
+  assert.doesNotMatch(pdf, /\/Subtype \/Image/);
+  const pages = [...pdf.matchAll(/stream\n([^]*?)\nendstream/g)].map(([, stream]) => stream)
+    .filter(page => page.includes('/Paper scn'));
+  assert.equal(pages.length, 2);
+  for (const page of pages) {
+    assert.equal((page.match(/W\* n/g) ?? []).length, 2);
+    assert.match(page, /q\n[^]*W\* n\n[^]*W\* n\n[^]*1 0 0 RG[^]*\nQ\n[^]*0 0 1 RG/);
+  }
+});
+
+test('PDF refuses out-of-range erasure bounds before emitting invalid path numbers', async () => {
+  const { createPDF } = await import('../desktop/pdf.mjs');
+  const { createDocument } = await import('../renderer/document.mjs');
+  const document = createDocument({ marks: [{
+    tool: 'pen', color: '#183360', size: 8, points: [{ x: 96, y: 96 }],
+    erasures: [{ size: 1e25, points: [{ x: 96, y: 96 }] }],
+  }] });
+  assert.throws(() => createPDF(document), /PDF export range/);
 });

@@ -32,17 +32,19 @@
       <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11.5 12 5l8 6.5M6.5 10v8a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1v-8m-7 9v-5h3v5"/></symbol>
       <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
       <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3m3 0-.8 12H6.8L6 7m4 4v4m4-4v4"/></symbol>
+      <symbol id="i-delete-stroke" viewBox="0 0 24 24"><path d="m4 16 5-5 3 3m4 3 4 4m0-4-4 4M14 11l4-4 2 2"/></symbol>
       <symbol id="i-back" viewBox="0 0 24 24"><path d="M19 12H5m6 6-6-6 6-6"/></symbol>
       <symbol id="i-color" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5"/><path d="M12 4.5v15M4.5 12h15"/></symbol>
     </defs>
   </svg>
 
   <header class="topbar">
-    <div class="command-bar overlay">
+    <div class="command-bar">
       <div class="brand">
         <img class="brand-icon" src="assets/sharkboard.png" alt="" width="32" height="32">
         <span>SharkBoard</span>
       </div>
+      <span class="bar-divider brand-divider" aria-hidden="true"></span>
       <nav class="app-menu" aria-label="Application commands">
         <div class="menu-anchor">
           <button class="quiet-button menu-toggle" id="file-toggle" type="button" data-menu-toggle aria-expanded="false" aria-controls="file-menu">File</button>
@@ -103,8 +105,9 @@
           <button class="quiet-button menu-toggle" id="tools-toggle" type="button" data-menu-toggle aria-expanded="false" aria-controls="tools-menu">Tools</button>
           <div class="popup" id="tools-menu" data-menu-panel hidden>
             <button type="button" data-action="tool-pen" aria-pressed="true"><span>Pen</span><kbd>P</kbd></button>
-            <button type="button" data-action="tool-eraser" aria-pressed="false"><span>Eraser</span><kbd>E</kbd></button>
             <button type="button" data-action="tool-hand" aria-pressed="false"><span>Hand</span><kbd>H</kbd></button>
+            <button type="button" data-action="tool-eraser" aria-pressed="false"><span>Eraser</span><kbd>E</kbd></button>
+            <button type="button" data-action="tool-delete" aria-pressed="false"><span>Delete stroke</span><kbd>D</kbd></button>
             <hr>
             <button type="button" data-action="tool-line" aria-pressed="false"><span>Line</span><kbd>L</kbd></button>
             <button type="button" data-action="tool-arrow" aria-pressed="false"><span>Arrow</span><kbd>A</kbd></button>
@@ -133,12 +136,12 @@
         <span id="dirty-indicator" class="dirty-indicator" title="Unsaved changes" aria-label="Unsaved changes" role="img" hidden></span>
       </div>
     </div>
-    <div class="top-actions overlay">
+    <div class="top-actions">
       <button class="quiet-button settings-toggle" id="settings-toggle" type="button" aria-haspopup="dialog" aria-label="Settings" title="Settings">
         <svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg><span>Settings</span>
       </button>
       <button class="quiet-button focus-toggle" id="focus-toggle" type="button" aria-pressed="false" aria-label="Focus mode" title="Focus mode (Ctrl+Shift+F)">
-        <svg class="icon" aria-hidden="true"><use href="#i-focus"/></svg>
+        <svg class="icon" aria-hidden="true"><use href="#i-focus"/></svg><span>Focus</span>
       </button>
       <button class="primary-button export-button" type="button" data-action="export-pdf" aria-label="Export PDF" title="Export PDF (Ctrl+E)">
         <svg class="icon" aria-hidden="true"><use href="#i-export"/></svg><span>Export PDF</span>
@@ -193,8 +196,9 @@
     <aside class="tools-panel overlay" aria-label="Drawing tools">
       <div class="panel-section main-tools" role="group" aria-label="Ink and navigation tools">
         <button class="tool-button" type="button" data-tool="pen" aria-pressed="true" aria-label="Pen" title="Pen (P)"><svg class="icon" aria-hidden="true"><use href="#i-pen"/></svg><span>Pen</span></button>
-        <button class="tool-button" type="button" data-tool="eraser" aria-pressed="false" aria-label="Eraser" title="Eraser (E)"><svg class="icon" aria-hidden="true"><use href="#i-eraser"/></svg><span>Eraser</span></button>
         <button class="tool-button" type="button" data-tool="hand" aria-pressed="false" aria-label="Hand" title="Hand (H)"><svg class="icon" aria-hidden="true"><use href="#i-hand"/></svg><span>Hand</span></button>
+        <button class="tool-button" type="button" data-tool="eraser" aria-pressed="false" aria-label="Eraser" title="Erase touched ink (E)"><svg class="icon" aria-hidden="true"><use href="#i-eraser"/></svg><span>Eraser</span></button>
+        <button class="tool-button" type="button" data-tool="delete" aria-pressed="false" aria-label="Delete stroke" title="Delete entire strokes (D)"><svg class="icon" aria-hidden="true"><use href="#i-delete-stroke"/></svg><span>Delete</span></button>
       </div>
       <div class="panel-section shape-tools" role="group" aria-label="Shapes">
         <button class="tool-button" type="button" data-tool="line" aria-pressed="false" aria-label="Line" title="Line (L)"><svg class="icon" aria-hidden="true"><use href="#i-line"/></svg></button>
@@ -213,14 +217,12 @@
           <input id="color-picker" type="color" value="#24252d" aria-label="Custom ink color">
         </label>
       </div>
-      <div class="panel-section size-section">
-        <div class="field-heading">
-          <label id="size-label" for="size-slider">Stroke width</label>
-          <output id="size-value" for="size-slider">3 px</output>
-        </div>
+      <div class="panel-section size-section" id="size-section">
+        <label id="size-label" for="size-slider">Stroke width</label>
         <div class="size-controls">
-          <button class="icon-button" id="size-decrease" type="button" aria-label="Decrease size" title="Decrease size ([)"><svg class="icon icon-small" aria-hidden="true"><use href="#i-minus"/></svg></button>
           <input id="size-slider" type="range" min="1" max="10" step="1" value="3">
+          <button class="icon-button" id="size-decrease" type="button" aria-label="Decrease size" title="Decrease size ([)"><svg class="icon icon-small" aria-hidden="true"><use href="#i-minus"/></svg></button>
+          <output id="size-value" for="size-slider">3 px</output>
           <button class="icon-button" id="size-increase" type="button" aria-label="Increase size" title="Increase size (])"><svg class="icon icon-small" aria-hidden="true"><use href="#i-plus"/></svg></button>
         </div>
       </div>
@@ -280,7 +282,7 @@
       </section>
       <section aria-labelledby="stylus-settings-title">
         <h3 id="stylus-settings-title">Stylus buttons</h3>
-        <p class="section-help">In your Wacom tablet settings, map the primary button to middle click and the secondary button to right click.</p>
+        <p class="section-help">Map the primary button to middle click and the secondary button to right click in Wacom settings. Constrain shape works like Shift on the selected shape.</p>
         <div class="bindings" id="stylus-bindings">
           <div class="binding-row" data-stylus-button="1"><span>Primary button <small>(middle click)</small></span><select class="binding-action" aria-label="Primary stylus button action"></select></div>
           <div class="binding-row" data-stylus-button="2"><span>Secondary button <small>(right click)</small></span><select class="binding-action" aria-label="Secondary stylus button action"></select></div>

@@ -9,6 +9,7 @@ function line(x1, y1, x2, y2, tool = 'line') {
 
 class FakeCanvas extends EventTarget {
   layers = []
+  bounds = { left: 0, top: 0, width: 800, height: 600 }
   ownerDocument = {
     defaultView: { devicePixelRatio: 1, Path2D: class { constructor(commands) { this.commands = commands } } },
     createElement: () => {
@@ -23,7 +24,7 @@ class FakeCanvas extends EventTarget {
   captures = new Set()
 
   getBoundingClientRect() {
-    return { left: 0, top: 0, width: 800, height: 600 }
+    return this.bounds
   }
 
   getContext() {
@@ -240,10 +241,10 @@ test('fixed paper fits and clips a single page while the pattern stays on the sh
   assert.ok(Math.abs(zoom - (600 - 48) / ink.PAPER_HEIGHT) < 0.001)
 })
 
-test('the configured stylus eraser previews a sized circle and removes ink on release', () => {
+test('the configured stylus eraser previews a sized circle and commits one partial cut on release', () => {
   let changes = 0
   const { canvas, drawing } = testBoard({ eraserSize: 22 }, { onChange: () => changes++ })
-  const hit = line(30, 10, 30, 40)
+  const hit = line(30, 10, 30, 80)
   const miss = line(80, 10, 80, 40)
   drawing.reset([hit, miss])
   canvas.pointer('pointerdown', 10, 20, { button: 5, buttons: 32 })
@@ -255,10 +256,13 @@ test('the configured stylus eraser previews a sized circle and removes ink on re
   assert.deepEqual(drawing.marks, [hit, miss])
   const raster = displayedRaster(canvas)
   const sinceFrame = raster.calls.findLastIndex(([method]) => method === 'setTransform')
-  assert.deepEqual(raster.calls.slice(sinceFrame).filter(([method]) => method === 'moveTo').map(([, x]) => x), [80])
+  assert.ok(raster.calls.slice(sinceFrame).some(([method, rule]) => method === 'clip' && rule === 'evenodd'))
 
   canvas.pointer('pointerup', 32, 20, { button: 5, buttons: 0 })
-  assert.deepEqual(drawing.marks, [miss])
+  assert.equal(drawing.marks.length, 2)
+  assert.deepEqual(drawing.marks[0].points, hit.points)
+  assert.ok(drawing.marks[0].erasures?.length)
+  assert.equal(drawing.marks[1], miss)
   assert.equal(changes, 1)
   assert.equal(canvas.dataset.eraserCursor, 'false')
   drawing.undo()
@@ -445,4 +449,94 @@ test('choosing the already active Pen with a barrel button does not split a stro
   canvas.pointer('pointerdown', 60, 70, { button: 1, buttons: 4 })
   canvas.pointer('pointerup', 60, 70, { button: 1, buttons: 0 })
   assert.deepEqual(actions, ['pen'])
+})
+
+
+test('the primary barrel constrains a selected rectangle only during nib contact', () => {
+  const { canvas, drawing } = testBoard({ tool: 'rectangle' })
+  canvas.pointer('pointerdown', 100, 120, { button: 1, buttons: 4, pressure: 0 })
+  canvas.pointer('pointermove', 180, 170, { button: -1, buttons: 4, pressure: 0 })
+  assert.equal(drawing.marks.length, 0)
+  assert.equal(canvas.captures.size, 0)
+
+  canvas.pointer('pointermove', 100, 120, { button: 0, buttons: 5 })
+  canvas.pointer('pointermove', 180, 150, { button: -1, buttons: 5 })
+  const lastPath = canvas.calls.findLastIndex(([method]) => method === 'beginPath')
+  assert.ok(canvas.calls.slice(lastPath).some(([method, x, y]) => method === 'lineTo' && x === 180 && y === 200))
+  assert.equal(drawing.marks.length, 0)
+  canvas.pointer('pointermove', 180, 150, { button: 0, buttons: 4, pressure: 0 })
+  assert.deepEqual(drawing.marks, [line(100, 120, 180, 200, 'rectangle')])
+
+  canvas.pointer('pointermove', 200, 130, { button: -1, buttons: 5 })
+  canvas.pointer('pointermove', 260, 160, { button: -1, buttons: 5 })
+  canvas.pointer('pointermove', 260, 160, { button: 1, buttons: 1 })
+  canvas.pointer('pointerup', 260, 160, { buttons: 0 })
+  assert.deepEqual(drawing.marks[1], line(200, 130, 260, 160, 'rectangle'))
+})
+
+test('Shift snaps line endpoints to exact axes and the primary barrel leaves pressure ink intact', () => {
+  const { canvas, drawing, state, board } = testBoard({ tool: 'line' })
+  board.setConstrainModifier(true)
+  canvas.pointer('pointerdown', 100, 120, { pointerType: 'mouse' })
+  canvas.pointer('pointermove', 120, 250, { pointerType: 'mouse', button: -1 })
+  canvas.pointer('pointerup', 120, 250, { pointerType: 'mouse', buttons: 0 })
+  assert.equal(drawing.marks[0].points[1].x, 100)
+  assert.ok(drawing.marks[0].points[1].y > 240)
+
+  board.setConstrainModifier(false)
+  state.tool = 'pen'
+  canvas.pointer('pointerdown', 200, 130, { pressure: 0.2 })
+  canvas.pointer('pointermove', 215, 140, { button: 1, buttons: 5, pressure: 0.5 })
+  canvas.pointer('pointermove', 220, 160, { button: -1, buttons: 5, pressure: 0.8 })
+  canvas.pointer('pointermove', 230, 170, { button: 1, buttons: 1, pressure: 0.8 })
+  canvas.pointer('pointerup', 230, 170, { buttons: 0, pressure: 0 })
+  assert.deepEqual(drawing.marks.map(mark => mark.tool), ['line', 'pen'])
+  assert.deepEqual(drawing.marks[1].points.map(point => point.pressure), [0.2, 0.5, 0.8, 0.8])
+})
+
+test('Delete removes a whole stroke with a fixed screen-space hit width at increased zoom', () => {
+  const { canvas, drawing, state, board } = testBoard({ tool: 'delete', eraserSize: 80 }, {
+    getStylusAction: button => button === 2 ? 'delete' : undefined,
+  })
+  const selected = line(250, 250, 450, 250)
+  const nearby = line(250, 255.5, 450, 255.5)
+  drawing.reset([selected, nearby])
+  board.zoomBy(2)
+  canvas.pointer('pointerdown', 260, 200)
+  assert.equal(canvas.pointerLayer.dataset.kind, 'dot')
+  canvas.pointer('pointerup', 260, 200, { buttons: 0 })
+  assert.deepEqual(drawing.marks, [nearby])
+
+  drawing.undo()
+  state.tool = 'pen'
+  canvas.pointer('pointerdown', 260, 200, { button: 2, buttons: 2 })
+  canvas.pointer('pointerup', 260, 200, { button: 2, buttons: 0 })
+  assert.deepEqual(drawing.marks, [nearby])
+  assert.equal(canvas.dataset.tool, 'pen')
+})
+
+test('canvas ink supersamples within a pixel budget, while high-DPI displays retain native resolution', () => {
+  const { canvas, drawing, board } = testBoard()
+  const [width, height] = [canvas.bounds.width, canvas.bounds.height]
+  assert.deepEqual([canvas.width, canvas.height], [width * 2, height * 2])
+  const raster = displayedRaster(canvas)
+  assert.deepEqual([raster.width, raster.height], [canvas.width, canvas.height])
+
+  canvas.pointer('pointerenter', 140, 160, { button: -1, buttons: 0, pressure: 0 })
+  assert.equal(canvas.pointerLayer.width, 32)
+  canvas.pointer('pointerdown', 140, 160)
+  canvas.pointer('pointerup', 140, 160, { buttons: 0 })
+  assert.deepEqual(drawing.marks[0].points, [{ x: 140, y: 160, pressure: 0.4 }])
+
+  canvas.bounds = { left: 0, top: 0, width: 2560, height: 1440 }
+  board.render()
+  assert.ok(canvas.width > canvas.bounds.width)
+  assert.ok(canvas.width < canvas.bounds.width * 2)
+  assert.ok(canvas.width * canvas.height <= 4_500_000)
+  assert.equal(displayedRaster(canvas), raster)
+
+  canvas.ownerDocument.defaultView.devicePixelRatio = 2.5
+  board.render()
+  assert.deepEqual([canvas.width, canvas.height], [6400, 3600])
+  assert.equal(displayedRaster(canvas), raster)
 })
